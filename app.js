@@ -1,6 +1,6 @@
 /* TAB aria Greenhaus — interfaccia. Tutto resta sul telefono (IndexedDB) finché non si esporta. */
 'use strict';
-const VERSIONE='1.0.2';
+const VERSIONE='1.1.0';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(x,d=0)=>ok(x)?x.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
@@ -35,8 +35,9 @@ const fld=(lab,html)=>`<label>${esc(lab)}${html}</label>`;
 const help=id=>`<button class="help" data-act="guida" data-g="${id}">Come si fa</button>`;
 document.addEventListener('change',e=>{const el=e.target;
  if(el.id==='selRete'){curRete=+el.value;render();return}
- if(el.id==='selTav'){curTav=el.value;render();return}
- if(!el.dataset||!el.dataset.b)return;setP(el.dataset.b,el.value);if(el.dataset.b==='commessa.nome')upIndex();save();
+ if(el.id==='selTav'){curTav=el.value;drawFrom=null;render();return}
+ if(el.id==='selDrawRete'){drawRete=el.value;drawFrom=null;render();return}
+ if(!el.dataset||!el.dataset.b)return;{const m=el.dataset.b.match(/^reti\.(\d+)\.tratti\.(\d+)\.nome$/);if(m){const R=S.reti[+m[1]],v=el.value.trim();if(v&&R.tratti.some((t,j)=>j!==+m[2]&&t.nome===v)){el.value=getP(el.dataset.b);mostra('Esiste già un tratto «'+v+'» in questa rete.');return}rinomina(R,getP(el.dataset.b),v)}}setP(el.dataset.b,el.value);if(el.dataset.b==='commessa.nome')upIndex();save();
  if(el.closest('#dlg')){dlgRefresh&&dlgRefresh();return}
  setTimeout(()=>{const a=document.activeElement?.dataset?.b;const y=scrollY;render();scrollTo(0,y);if(a){const n=document.querySelector(`main [data-b="${CSS.escape(a)}"]`);n&&n.focus({preventScroll:true})}},0)});
 
@@ -183,22 +184,65 @@ function bilTrav(R,M){const pr=(num(R.perd)||0)/100,rami=[...M.rami.values()].fi
 /* ============ tavole e foto ============ */
 const pinNum=p=>S.pin.filter(q=>q.tav===p.tav).indexOf(p)+1;
 function pinClasse(p){if(p.tipo==='term'&&p.ref){const[rid,n]=p.ref.split('|'),R=S.reti.find(q=>q.id===rid),t=R&&R.tratti.find(x=>x.nome===n);if(!t)return 'na';const e=esitoTerm(R,t);return e===null?'na':e?'ok':'ko'}return p.tipo==='nota'?'nota':''}
+let drawFrom=null,drawRete=null,ortho=true,ultimi=[];
+function segTav(R,tav){return R.tratti.filter(t=>t.geo&&t.geo.tav===tav)}
+function nuovoNome(R){let k=1;const n=new Set(R.tratti.map(t=>t.nome));while(n.has('T'+k))k++;return 'T'+k}
+function proj(g,P){const dx=g.x2-g.x1,dy=g.y2-g.y1,L=dx*dx+dy*dy;let k=L?((P.x-g.x1)*dx+(P.y-g.y1)*dy)/L:0;k=Math.max(0,Math.min(1,k));return {x:g.x1+k*dx,y:g.y1+k*dy,k}}
+function rinomina(R,vecchio,nuovo){if(!vecchio||vecchio===nuovo)return;R.tratti.forEach(t=>{if(t.padre===vecchio)t.padre=nuovo});const o=R.id+'|'+vecchio,n2=R.id+'|'+nuovo;S.pin.forEach(p=>{if(p.ref===o)p.ref=n2});S.foto.forEach(x=>{if(x.r===o)x.r=n2});S.trav.forEach(tv=>{if(tv.rete===R.id&&tv.ramo===vecchio)tv.ramo=nuovo});if(R.ref){for(const k of Object.keys(R.ref)){if(R.ref[k]===vecchio)R.ref[k]=nuovo;if(k===vecchio){R.ref[nuovo]=R.ref[k];delete R.ref[k]}}}}
+function spezza(R,t,pr){const t2={nome:nuovoNome(R),padre:t.nome,inn:'Diritto',a:t.a||'',b:t.b||'',geo:{tav:t.geo.tav,x1:pr.x,y1:pr.y,x2:t.geo.x2,y2:t.geo.y2}};
+ R.tratti.forEach(c=>{if(c.padre===t.nome)c.padre=t2.nome});
+ if(num(t.q)>0||t.mis){['q','mis','loc','mod'].forEach(k=>{if(t[k]!=null){t2[k]=t[k];delete t[k]}});const o=R.id+'|'+t.nome,n2=R.id+'|'+t2.nome;S.pin.forEach(p=>{if(p.ref===o)p.ref=n2});S.foto.forEach(x=>{if(x.r===o)x.r=n2})}
+ t.geo.x2=pr.x;t.geo.y2=pr.y;R.tratti.splice(R.tratti.indexOf(t)+1,0,t2);return t2}
+function reteSvg(T,perExport){const W=T.w||1000,H=T.h||1000,sw=Math.max(2,Math.round(Math.max(W,H)/350)),fs=Math.max(11,Math.round(Math.max(W,H)/95));let g='';
+ S.reti.forEach(R=>{const segs=segTav(R,T.id);if(!segs.length)return;const cur=R.id===drawRete&&!perExport,col=cur?'#e8251a':(R.tipo==='Ripresa'?'#b45309':'#1f5fbf');const figli=new Set(R.tratti.map(t=>t.padre));
+  segs.forEach(t=>{const G=t.geo,x1=G.x1*W,y1=G.y1*H,x2=G.x2*W,y2=G.y2*H,mx=(x1+x2)/2,my=(y1+y2)/2,leaf=!figli.has(t.nome);
+   g+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw*(t.inn==='Diritto'||!t.padre?1.6:1)}" stroke-linecap="round" opacity=".85"/>`;
+   if(!t.padre)g+=`<circle cx="${x1}" cy="${y1}" r="${sw*3}" fill="${col}"/>`;
+   if(leaf){const e=num(t.q)>0?esitoTerm(R,t):undefined,c2=e===undefined?'#6b7280':e===null?'#6b7280':e?'#15803d':'#e8251a';g+=`<rect x="${x2-sw*2.5}" y="${y2-sw*2.5}" width="${sw*5}" height="${sw*5}" fill="${c2}" stroke="#fff" stroke-width="${sw/2}"/>`}
+   const vert=Math.abs(y2-y1)>Math.abs(x2-x1);g+=`<text x="${vert?mx+sw*2.5:mx}" y="${vert?my+fs/3:my-sw*1.5}" font-size="${fs}" font-family="sans-serif" font-weight="700" fill="${col}" stroke="#fff" stroke-width="${fs/5}" paint-order="stroke" text-anchor="${vert?'start':'middle'}">${esc(t.nome)}${num(t.q)>0?' '+f(num(t.q)):''}</text>`})});
+ if(drawFrom&&!perExport)g+=`<circle cx="${drawFrom.x*W}" cy="${drawFrom.y*H}" r="${sw*4}" fill="none" stroke="#e8251a" stroke-width="${sw}"/>`;
+ return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${g}</svg>`}
 function rTav(){if(curTav&&!S.tav.some(t=>t.id===curTav))curTav=null;if(!curTav&&S.tav.length)curTav=S.tav[0].id;const T=S.tav.find(t=>t.id===curTav);
- let h=`<div class="card"><div class="hd"><h2>Tavole</h2>${help('foto')}</div><div class="row">${S.tav.length?`<label style="max-width:340px">Tavola<select id="selTav">${S.tav.map(t=>`<option value="${esc(t.id)}"${t.id===curTav?' selected':''}>${esc(t.nome)}</option>`).join('')}</select></label>`:''}<button class="sm" data-act="impTav">Carica tavola (PDF o immagine)</button></div><p id="tavMsg" class="note">Ogni pagina di un PDF diventa una tavola. Meglio caricarle in ufficio.</p></div>`;
- if(T){const i=S.tav.indexOf(T),pins=S.pin.filter(p=>p.tav===T.id);
-  h+=`<div class="card"><div class="row">${fld('Nome tavola',inp(`tav.${i}.nome`))}</div><div class="row"><button class="sm${tavMode==='add'?'':' ghost'}" data-act="tavAdd">${tavMode==='add'?'Tocca la pianta…':'Aggiungi punto'}</button><button class="sm ghost" data-act="zoom" data-z="1.5">Zoom +</button><button class="sm ghost" data-act="zoom" data-z="0.667">Zoom −</button><button class="sm ghost" data-act="tavDel">Elimina tavola</button></div>
-${tavMode.startsWith('move:')?'<p class="wa">Tocca la nuova posizione del punto.</p>':''}
-<div class="tavwrap${tavMode!=='vedi'?' add':''}" id="tavW"><div class="tavin" style="width:${zoom*100}%"><img data-blob="${esc(T.id)}" alt="${esc(T.nome)}" id="tavImg">${pins.map((p,k)=>`<div class="pin ${pinClasse(p)}" style="left:${p.x*100}%;top:${p.y*100}%" data-pin="${esc(p.id)}">${k+1}${S.foto.some(x=>x.pin===p.id)?'•':''}</div>`).join('')}</div></div>
-<p class="note">Verde e rosso: terminali entro o fuori tolleranza; grigio: non misurati; blu: foto e traverse; arancio: note. Il pallino dopo il numero indica che ci sono foto.</p>
+ const W0=$('tavW'),sl=W0?W0.scrollLeft:0,st=W0?W0.scrollTop:0;
+ if(drawRete&&!S.reti.some(r=>r.id===drawRete))drawRete=null;if(!drawRete&&S.reti[curRete])drawRete=S.reti[curRete].id;
+ let h=`<div class="card"><div class="hd"><h2>Tavole</h2><div class="row" style="margin:0">${help('disegno').replace('Come si fa','Disegnare la rete')}${help('foto').replace('Come si fa','Foto e punti')}</div></div><div class="row">${S.tav.length?`<label style="max-width:340px">Tavola<select id="selTav">${S.tav.map(t=>`<option value="${esc(t.id)}"${t.id===curTav?' selected':''}>${esc(t.nome)}</option>`).join('')}</select></label>`:''}<button class="sm" data-act="impTav">Carica tavola (PDF o immagine)</button></div><p id="tavMsg" class="note">Ogni pagina di un PDF diventa una tavola. Meglio caricarle in ufficio.</p></div>`;
+ if(T){const i=S.tav.indexOf(T),pins=S.pin.filter(p=>p.tav===T.id),dis=tavMode==='draw',R=S.reti.find(r=>r.id===drawRete);
+  const msg=tavMode==='add'?'Tocca il punto della pianta dove mettere il segnaposto.':tavMode.startsWith('move:')?'Tocca la nuova posizione del punto.':tavMode==='sel'?'Tocca un tratto per vederne i dati o eliminarlo.':dis?(drawFrom?'Tocca il punto dove finisce il tratto. «Fine linea» per staccare la penna.':'Tocca l\'inizio: un punto libero (inizio rete, vicino all\'UTA), la fine di un tratto, oppure un punto di un tratto esistente per farci uno stacco.'):'';
+  h+=`<div class="card"><div class="row">${fld('Nome tavola',inp(`tav.${i}.nome`))}</div>
+<div class="row"><b>Rete</b>${S.reti.length?`<select id="selDrawRete" style="max-width:240px" aria-label="Rete da disegnare">${S.reti.map(r=>`<option value="${esc(r.id)}"${r.id===drawRete?' selected':''}>${esc(r.nome)}</option>`).join('')}</select>`:''}<button class="sm ghost" data-act="addReteDis">Nuova rete</button></div>
+<div class="row"><button class="sm${dis?'':' ghost'}" data-act="modo" data-m="draw"${R?'':' disabled'}>${dis?'Disegno attivo':'Disegna rete'}</button>${dis?`<button class="sm ghost" data-act="fineLinea">Fine linea</button><button class="sm ghost" data-act="annulla">Annulla ultimo</button><button class="sm ghost" data-act="ortho">${ortho?'Solo orizz./vert.: sì':'Solo orizz./vert.: no'}</button>`:''}<button class="sm${tavMode==='sel'?'':' ghost'}" data-act="modo" data-m="sel">Seleziona tratto</button><button class="sm${tavMode==='add'?'':' ghost'}" data-act="modo" data-m="add">Aggiungi punto</button>${tavMode!=='vedi'?'<button class="sm ghost" data-act="modo" data-m="vedi">Fine</button>':''}</div>
+<div class="row"><button class="sm ghost" data-act="zoom" data-z="1.5">Zoom +</button><button class="sm ghost" data-act="zoom" data-z="0.667">Zoom −</button>${R&&segTav(R,T.id).length?`<button class="sm ghost" data-act="vaiRete">Compila la tabella dei tratti</button>`:''}<button class="sm ghost" data-act="tavDel">Elimina tavola</button></div>
+${msg?`<p class="wa">${msg}</p>`:''}
+<div class="tavwrap${tavMode!=='vedi'?' add':''}" id="tavW"><div class="tavin" style="width:${zoom*100}%"><img data-blob="${esc(T.id)}"${urls.has(T.id)?` src="${urls.get(T.id)}"`:''}${T.w?` width="${T.w}" height="${T.h}"`:''} alt="${esc(T.nome)}" id="tavImg">${reteSvg(T)}${pins.map((p,k)=>`<div class="pin ${pinClasse(p)}" style="left:${p.x*100}%;top:${p.y*100}%" data-pin="${esc(p.id)}">${k+1}${S.foto.some(x=>x.pin===p.id)?'•':''}</div>`).join('')}</div></div>
+<p class="note">Rete: pallino = partenza (UTA), quadratino = terminale (verde/rosso entro o fuori tolleranza, grigio non misurato); tratti spessi = dorsale che prosegue. Segnaposto: verde e rosso per i terminali, blu foto e traverse, arancio note; il pallino dopo il numero indica che ci sono foto.</p>
 ${pins.length?`<div class="scroll"><table class="stack"><thead><tr><th>N.</th><th>Tipo</th><th>Elemento</th><th>Nota</th><th>Foto</th></tr></thead><tbody>${pins.map((p,k)=>`<tr><td data-l="N.">${k+1}</td><td data-l="Tipo">${esc(PINTIPI[p.tipo]||p.tipo)}</td><td data-l="Elemento">${esc(p.ref?refNome(p.tipo,p.ref):'')}</td><td data-l="Nota">${esc(p.nota||'')}</td><td><button class="sm ghost" data-act="pinApri" data-id="${esc(p.id)}">Apri (${S.foto.filter(x=>x.pin===p.id).length})</button></td></tr>`).join('')}</tbody></table></div>`:''}</div>`}
  h+=`<div class="card"><div class="hd"><h2>Tutte le foto (${S.foto.length})</h2><div class="row" style="margin:0"><button class="sm" data-act="scatta" data-k="libera" data-r="">Scatta foto libera</button><button class="sm ghost" data-act="galleria" data-k="libera" data-r="">Dalla galleria</button></div></div>${thumbs(S.foto.slice().reverse())}</div>`;
  $('t-tav').innerHTML=h;
- const W=$('tavW');if(W)W.addEventListener('click',tavClick)}
+ const W=$('tavW');if(W){W.addEventListener('click',tavClick);W.scrollLeft=sl;W.scrollTop=st;const im=$('tavImg');if(im&&!im.complete)im.addEventListener('load',()=>{W.scrollLeft=sl;W.scrollTop=st},{once:true})}}
 const PINTIPI={foto:'Foto',term:'Terminale',trav:'Traversa',vent:'Ventilatore',nota:'Nota'};
-function tavClick(e){const pe=e.target.closest('.pin');if(pe&&tavMode==='vedi'){dlgPin(pe.dataset.pin);return}
+function tavClick(e){const pe=e.target.closest('.pin');if(pe&&(tavMode==='vedi'||tavMode==='sel')){dlgPin(pe.dataset.pin);return}
  if(tavMode==='vedi')return;const im=$('tavImg'),r=im.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;if(x<0||x>1||y<0||y>1)return;
+ const P={x,y},d=(a,b)=>Math.hypot((a.x-b.x)*r.width,(a.y-b.y)*r.height);
+ if(tavMode==='draw'||tavMode==='sel'){const R=S.reti.find(q=>q.id===drawRete);if(!R)return;const segs=segTav(R,curTav);
+  if(tavMode==='sel'){let bs=null;for(const t of segs){const pr=proj(t.geo,P),dd=d(pr,P);if(dd<22&&(!bs||dd<bs.d))bs={d:dd,t}}if(bs)dlgTratto(R,bs.t.nome);return}
+  if(!drawFrom){let best=null;for(const t of segs){const E={x:t.geo.x2,y:t.geo.y2},dd=d(E,P);if(dd<22&&(!best||dd<best.d))best={d:dd,t,E}}
+   if(best)drawFrom={x:best.E.x,y:best.E.y,padre:best.t.nome};
+   else{let bs=null;for(const t of segs){const pr=proj(t.geo,P),dd=d(pr,P);if(dd<18&&pr.k>.03&&pr.k<.97&&(!bs||dd<bs.d))bs={d:dd,t,pr}}
+    if(bs){spezza(R,bs.t,bs.pr);drawFrom={x:bs.pr.x,y:bs.pr.y,padre:bs.t.nome};save()}else drawFrom={x,y,padre:null}}
+   render();return}
+  const Q={x,y};if(ortho){if(Math.abs((x-drawFrom.x)*r.width)>=Math.abs((y-drawFrom.y)*r.height))Q.y=drawFrom.y;else Q.x=drawFrom.x}
+  if(d(Q,drawFrom)<8)return;
+  const pT=drawFrom.padre?R.tratti.find(t=>t.nome===drawFrom.padre):null;let inn='Derivazione';
+  if(pT&&pT.geo&&!R.tratti.some(t=>t.padre===pT.nome&&t.inn==='Diritto')){const ax=pT.geo.x2-pT.geo.x1,ay=pT.geo.y2-pT.geo.y1,bx=Q.x-drawFrom.x,by=Q.y-drawFrom.y,c=(ax*bx*r.width*r.width+ay*by*r.height*r.height)/(Math.hypot(ax*r.width,ay*r.height)*Math.hypot(bx*r.width,by*r.height)||1);if(c>.9)inn='Diritto'}
+  const t={nome:nuovoNome(R),padre:pT?pT.nome:'',inn,a:inn==='Diritto'&&pT?pT.a||'':'',b:inn==='Diritto'&&pT?pT.b||'':'',geo:{tav:curTav,x1:drawFrom.x,y1:drawFrom.y,x2:Q.x,y2:Q.y}};
+  R.tratti.push(t);ultimi.push([R.id,t.nome]);drawFrom={x:Q.x,y:Q.y,padre:t.nome};save();render();return}
  if(tavMode.startsWith('move:')){const p=S.pin.find(q=>q.id===tavMode.slice(5));if(p){p.x=x;p.y=y}tavMode='vedi';save();render();return}
+ if(tavMode!=='add')return;
  const p={id:uid(),tav:curTav,x,y,tipo:'foto',ref:'',nota:''};S.pin.push(p);tavMode='vedi';save();render();dlgPin(p.id)}
+function dlgTratto(R,nome){const t0=R.tratti.find(q=>q.nome===nome);const draw=()=>{const t=t0;if(!t||!R.tratti.includes(t)){chiudi();return}const ri=S.reti.indexOf(R),i=R.tratti.indexOf(t),q=`reti.${ri}.tratti.${i}.`,figli=R.tratti.filter(c=>c.padre===t.nome);
+ dialogo(`<div class="hd"><h2>Tratto ${esc(t.nome)}</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div><p class="note">${t.padre?'Arriva da '+esc(t.padre):'Partenza della rete'}${figli.length?' · alimenta '+figli.map(c=>esc(c.nome)).join(', '):' · terminale'}</p>
+<div class="grid">${fld('Nome',inp(q+'nome'))}${t.padre?fld('Tipo di tratto',sel(q+'inn',[['Derivazione','Nuovo ramo'],['Diritto','Prosegue il padre']])):''}${fld('Lato a / Ø mm',inp(q+'a',{n:1}))}${fld('Lato b mm',inp(q+'b',{n:1,ph:'vuoto se Ø'}))}${figli.length?'':fld('Portata terminale m³/h',inp(q+'q',{n:1}))+fld('Locale',inp(q+'loc'))+fld('Modello',inp(q+'mod'))}${fld('Descrizione',inp(q+'des'))}</div>
+<div class="row"><button class="sm" data-act="contDa" data-n="${esc(t.nome)}">Continua da qui</button><button class="sm ghost" data-act="delTratto" data-n="${esc(t.nome)}">Elimina tratto${figli.length?' e quelli a valle':''}</button></div>`,draw)};draw()}
 function refOpts(tipo){if(tipo==='term'){const o=[['','–']];S.reti.forEach(R=>R.tratti.filter(t=>num(t.q)>0).forEach(t=>o.push([R.id+'|'+t.nome,t.nome+(t.loc?' · '+t.loc:'')+' ('+R.nome+')'])));return o}
  if(tipo==='trav')return [['','–']].concat(S.trav.map(t=>[t.id,t.sig]));if(tipo==='vent')return [['','–']].concat(S.vent.map(v=>[v.id,v.sig]));return null}
 function dlgPin(id){const draw=()=>{const p=S.pin.find(q=>q.id===id);if(!p){chiudi();return}const i=S.pin.indexOf(p),ro=refOpts(p.tipo);
@@ -251,6 +295,7 @@ const pulisci=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').r
 const nomeFile=e=>pulisci(S.commessa.nome||'commessa')+'_TAB_aria_'+today()+'.'+e;
 async function tavolaConPunti(T){const b=await DB.getBlob(T.id);if(!b)return null;const bmp=await createImageBitmap(b),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.drawImage(bmp,0,0);
  const r=Math.max(14,Math.round(Math.max(c.width,c.height)/110)),col={ok:'#15803d',ko:'#e8251a',na:'#6b7280',nota:'#b45309','':'#1f5fbf'};
+ if(S.reti.some(R=>segTav(R,T.id).length)){try{const sv=reteSvg(T,true).replace(/style="[^"]*"/,`width="${c.width}" height="${c.height}"`),u=URL.createObjectURL(new Blob([sv],{type:'image/svg+xml'})),im=new Image();im.src=u;await im.decode();x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u)}catch(_){}}
  S.pin.filter(p=>p.tav===T.id).forEach((p,k)=>{const px=p.x*c.width,py=p.y*c.height;x.fillStyle=col[pinClasse(p)]||col[''];x.strokeStyle='#fff';x.lineWidth=r/5;x.beginPath();x.arc(px,py-r,r,0,7);x.fill();x.stroke();x.fillStyle='#fff';x.font=`bold ${r}px sans-serif`;x.textAlign='center';x.textBaseline='middle';x.fillText(String(k+1),px,py-r)});
  return new Promise(res=>c.toBlob(res,'image/jpeg',.85))}
 async function zipBuild(msg){const z=new JSZip(),man={foto:{},tav:{}};msg('Preparo le tabelle…');z.file(nomeFile('xlsx').replace(/\.xlsx$/,'')+'_tabelle.xlsx',wbBuild());
@@ -297,7 +342,15 @@ const ACT={
  galleria:(i,b)=>{prendiFoto({k:b.dataset.k,r:b.dataset.r,pin:b.dataset.pin||null},true);return 'no'},
  fotoApri:(i,b)=>{dlgFoto(b.dataset.id);return 'no'},
  fotoDel:(i,b)=>{const id=b.dataset.id;conferma('Eliminare la foto?','La foto viene cancellata dal telefono.',async()=>{S.foto=S.foto.filter(x=>x.id!==id);await DB.delBlob(id);urls.delete(id);save();render()});return 'no'},
- tavAdd:()=>{tavMode=tavMode==='add'?'vedi':'add'},zoom:(i,b)=>{zoom=Math.min(6,Math.max(1,zoom*num(b.dataset.z)));return 'r'},
+ tavAdd:()=>{tavMode=tavMode==='add'?'vedi':'add'},
+ modo:(i,b)=>{const m=b.dataset.m;tavMode=tavMode===m?'vedi':m;if(tavMode!=='draw')drawFrom=null;return 'r'},
+ fineLinea:()=>{drawFrom=null;return 'r'},ortho:()=>{ortho=!ortho;return 'r'},
+ addReteDis:()=>{S.reti.push({id:uid(),nome:'Rete '+(S.reti.length+1),tipo:'Mandata',perd:'',cl:'G',tratti:[],ngiri:3,ref:{},met:'prop'});curRete=S.reti.length-1;drawRete=S.reti[curRete].id;tavMode='draw';drawFrom=null},
+ annulla:()=>{const u=ultimi.pop();if(!u)return 'r';const R=S.reti.find(r=>r.id===u[0]);if(!R)return 'r';const t=R.tratti.find(q=>q.nome===u[1]);if(t&&!R.tratti.some(c=>c.padre===t.nome)){R.tratti.splice(R.tratti.indexOf(t),1);const p=t.padre?R.tratti.find(q=>q.nome===t.padre):null;drawFrom=p&&p.geo?{x:p.geo.x2,y:p.geo.y2,padre:p.nome}:null}},
+ vaiRete:()=>{const k=S.reti.findIndex(r=>r.id===drawRete);if(k>=0)curRete=k;vai('rete');return 'no'},
+ contDa:(i,b)=>{const R=S.reti.find(r=>r.id===drawRete),t=R&&R.tratti.find(q=>q.nome===b.dataset.n);if(t&&t.geo){drawFrom={x:t.geo.x2,y:t.geo.y2,padre:t.nome};tavMode='draw'}chiudi();return 'no'},
+ delTratto:(i,b)=>{const R=S.reti.find(r=>r.id===drawRete),n=b.dataset.n,via=new Set([n]);let ch=true;while(ch){ch=false;R.tratti.forEach(t=>{if(!via.has(t.nome)&&via.has(t.padre)){via.add(t.nome);ch=true}})}
+  conferma('Eliminare il tratto?',via.size>1?`Vengono eliminati ${via.size} tratti (${[...via].join(', ')}) con le loro misure.`:'Il tratto '+n+' viene eliminato con le sue misure.',()=>{R.tratti=R.tratti.filter(t=>!via.has(t.nome));drawFrom=null;save();render()});return 'no'},zoom:(i,b)=>{zoom=Math.min(6,Math.max(1,zoom*num(b.dataset.z)));return 'r'},
  tavDel:()=>{const T=S.tav.find(t=>t.id===curTav);conferma('Eliminare la tavola?','«'+T.nome+'» e i suoi punti vengono eliminati; le foto restano.',async()=>{const ids=S.pin.filter(p=>p.tav===T.id).map(p=>p.id);S.pin=S.pin.filter(p=>p.tav!==T.id);S.foto.forEach(x=>{if(ids.includes(x.pin))x.pin=null});S.tav=S.tav.filter(t=>t.id!==T.id);await DB.delBlob(T.id);curTav=null;save();render()});return 'no'},
  pinApri:(i,b)=>{dlgPin(b.dataset.id);return 'no'},pinMove:(i,b)=>{tavMode='move:'+b.dataset.id;chiudi();return 'no'},
  pinDel:(i,b)=>{const id=b.dataset.id;S.pin=S.pin.filter(p=>p.id!==id);S.foto.forEach(x=>{if(x.pin===id)x.pin=null});chiudi();save();return 'no'},
