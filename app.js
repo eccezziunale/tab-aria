@@ -1,6 +1,6 @@
 /* TAB aria Greenhaus — interfaccia. Tutto resta sul telefono (IndexedDB) finché non si esporta. */
 'use strict';
-const VERSIONE='1.2.0';
+const VERSIONE='1.3.0';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(x,d=0)=>ok(x)?x.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
@@ -37,6 +37,7 @@ document.addEventListener('change',e=>{const el=e.target;
  if(el.id==='selRete'){curRete=+el.value;render();return}
  if(el.id==='selTav'){curTav=el.value;drawFrom=null;render();return}
  if(el.id==='montArr'){const z=$('montZ2'),T=S.tav.find(t=>t.id===el.value);if(z&&T&&T.quota!=null)z.value=T.quota;return}
+ if(['montZ1','montZ2','montA','montB'].includes(el.id))return;
  if(el.id==='selDrawRete'){drawRete=el.value;drawFrom=null;render();return}
  if(!el.dataset||!el.dataset.b)return;{const m=el.dataset.b.match(/^reti\.(\d+)\.tratti\.(\d+)\.nome$/);if(m){const R=S.reti[+m[1]],v=el.value.trim();if(v&&R.tratti.some((t,j)=>j!==+m[2]&&t.nome===v)){el.value=getP(el.dataset.b);mostra('Esiste già un tratto «'+v+'» in questa rete.');return}rinomina(R,getP(el.dataset.b),v)}}setP(el.dataset.b,el.value);if(el.dataset.b==='commessa.nome')upIndex();save();
  if(el.closest('#dlg')){dlgRefresh&&dlgRefresh();return}
@@ -185,16 +186,18 @@ function bilTrav(R,M){const pr=(num(R.perd)||0)/100,rami=[...M.rami.values()].fi
 /* ============ tavole e foto ============ */
 const pinNum=p=>S.pin.filter(q=>q.tav===p.tav).indexOf(p)+1;
 function pinClasse(p){if(p.tipo==='term'&&p.ref){const[rid,n]=p.ref.split('|'),R=S.reti.find(q=>q.id===rid),t=R&&R.tratti.find(x=>x.nome===n);if(!t)return 'na';const e=esitoTerm(R,t);return e===null?'na':e?'ok':'ko'}return p.tipo==='nota'?'nota':''}
-let drawFrom=null,drawRete=null,ortho=true,ultimi=[],montPend=null;
+let drawFrom=null,drawRete=null,ortho=true,ultimi=[],menuAz={},lp={t:0,fired:0};
 const TTIPI={diff:'Diffusore',gri:'Griglia',boc:'Bocchetta',val:'Valvola',lin:'Diffusore lineare',alt:'Altro'};
-const isMont=t=>t.geo&&t.geo.mont;
-const lung0=t=>t.geo&&!isMont(t)&&t.geo.x1===t.geo.x2&&t.geo.y1===t.geo.y2;
+const CTIPI={bat:['Batteria','B'],ser:['Serranda di taratura','S'],stf:['Serranda tagliafuoco','TF'],sil:['Silenziatore','SL'],fil:['Filtro','F'],cav:['Regolatore CAV/VAV','R'],rec:['Recuperatore','RC'],alt:['Altro','X']};
+const isMont=t=>!!(t.geo&&t.geo.mont);
+const lung0=t=>!!(t.geo&&!isMont(t)&&t.geo.x1===t.geo.x2&&t.geo.y1===t.geo.y2);
 function segTav(R,tav){return R.tratti.filter(t=>t.geo&&(t.geo.tav===tav||(isMont(t)&&t.geo.mont.tav===tav)))}
 function fine(t){return isMont(t)?{tav:t.geo.mont.tav,x:t.geo.mont.x,y:t.geo.mont.y}:{tav:t.geo.tav,x:t.geo.x2,y:t.geo.y2}}
 function nuovoNome(R,pre='T'){let k=1;const n=new Set(R.tratti.map(t=>t.nome));while(n.has(pre+k))k++;return pre+k}
 function proj(g,P){const dx=g.x2-g.x1,dy=g.y2-g.y1,L=dx*dx+dy*dy;let k=L?((P.x-g.x1)*dx+(P.y-g.y1)*dy)/L:0;k=Math.max(0,Math.min(1,k));return {x:g.x1+k*dx,y:g.y1+k*dy,k}}
 function qTratti(R){const ch=new Map();R.tratti.forEach(t=>{if(t.padre){if(!ch.has(t.padre))ch.set(t.padre,[]);ch.get(t.padre).push(t)}});const m=new Map(),go=(t,seen)=>{if(m.has(t.nome))return m.get(t.nome);if(seen.has(t.nome))return 0;seen.add(t.nome);const v=(num(t.q)>0?num(t.q):0)+(ch.get(t.nome)||[]).reduce((s,c)=>s+go(c,seen),0);m.set(t.nome,v);return v};R.tratti.forEach(t=>go(t,new Set()));return m}
-function quotaTav(id){const T=S.tav.find(t=>t.id===id);return T?num(T.quota):NaN}
+const tavNome=id=>{const T=S.tav.find(t=>t.id===id);return T?T.nome:'?'};
+const zTxt=z=>ok(num(z))?(num(z)>0?'+':'')+f(num(z),2)+' m':'';
 function rinomina(R,vecchio,nuovo){if(!vecchio||vecchio===nuovo)return;R.tratti.forEach(t=>{if(t.padre===vecchio)t.padre=nuovo});const o=R.id+'|'+vecchio,n2=R.id+'|'+nuovo;S.pin.forEach(p=>{if(p.ref===o)p.ref=n2});S.foto.forEach(x=>{if(x.r===o)x.r=n2});S.trav.forEach(tv=>{if(tv.rete===R.id&&tv.ramo===vecchio)tv.ramo=nuovo});if(R.ref){for(const k of Object.keys(R.ref)){if(R.ref[k]===vecchio)R.ref[k]=nuovo;if(k===vecchio){R.ref[nuovo]=R.ref[k];delete R.ref[k]}}}}
 function spezza(R,t,pr){const t2={nome:nuovoNome(R),padre:t.nome,inn:'Diritto',a:t.a||'',b:t.b||'',geo:{tav:t.geo.tav,x1:pr.x,y1:pr.y,x2:t.geo.x2,y2:t.geo.y2}};
  R.tratti.forEach(c=>{if(c.padre===t.nome)c.padre=t2.nome});
@@ -207,79 +210,119 @@ function simbolo(tt,x,y,sz,col){const h=sz/2;
  if(tt==='lin')return `<rect x="${x-sz*1.2}" y="${y-h*.35}" width="${sz*2.4}" height="${sz*.35}" fill="${col}" stroke="#fff" stroke-width="${sz/10}"/>`;
  if(tt==='diff')return `<rect x="${x-h}" y="${y-h}" width="${sz}" height="${sz}" fill="#fff" stroke="${col}" stroke-width="${sz/6}"/><path d="M${x-h} ${y-h}L${x+h} ${y+h}M${x+h} ${y-h}L${x-h} ${y+h}" stroke="${col}" stroke-width="${sz/8}"/>`;
  return `<rect x="${x-h}" y="${y-h}" width="${sz}" height="${sz}" fill="${col}" stroke="#fff" stroke-width="${sz/8}"/>`}
-function reteSvg(T,perExport){const W=T.w||1000,H=T.h||1000,sw=Math.max(2,Math.round(Math.max(W,H)/350)),fs=Math.max(11,Math.round(Math.max(W,H)/95));let g='',lab='';
- S.reti.forEach(R=>{const segs=segTav(R,T.id);if(!segs.length)return;const cur=R.id===drawRete&&!perExport,col=cur?'#e8251a':(R.tipo==='Ripresa'?'#b45309':'#1f5fbf');const figli=new Set(R.tratti.map(t=>t.padre)),Q=qTratti(R);
+function reteSvg(T,perExport){const W=T.w||1000,H=T.h||1000,sw=Math.max(1,Math.max(W,H)/650),fs=Math.max(9,Math.round(Math.max(W,H)/170));let g='',lab='';
+ S.reti.forEach(R=>{const segs=segTav(R,T.id);if(!segs.length)return;const cur=R.id===drawRete&&!perExport,col=R.tipo==='Ripresa'?'#c2410c':'#1d4ed8',lw=cur?1.25:1;const figli=new Set(R.tratti.map(t=>t.padre)),Q=qTratti(R);
   const testo=(x,y,t,vert)=>`<text x="${vert?x+sw*2.5:x}" y="${vert?y+fs/3:y-sw*1.5}" font-size="${fs}" font-family="sans-serif" font-weight="700" fill="${col}" stroke="#fff" stroke-width="${fs/5}" paint-order="stroke" text-anchor="${vert?'start':'middle'}">${t}</text>`;
   segs.forEach(t=>{const leaf=!figli.has(t.nome),qt=Q.get(t.nome)||0;
-   if(isMont(t)){const qui=t.geo.tav===T.id,px=(qui?t.geo.x1:t.geo.mont.x)*W,py=(qui?t.geo.y1:t.geo.mont.y)*H,r=sw*4,z1=num(t.z1),z2=num(t.z2),su=ok(z1)&&ok(z2)?z2>z1:true,altra=S.tav.find(q=>q.id===(qui?t.geo.mont.tav:t.geo.tav));
-    g+=`<circle cx="${px}" cy="${py}" r="${r}" fill="#fff" stroke="${col}" stroke-width="${sw}"/><path d="M${px-r*.7} ${py-r*.7}L${px+r*.7} ${py+r*.7}M${px+r*.7} ${py-r*.7}L${px-r*.7} ${py+r*.7}" stroke="${col}" stroke-width="${sw*.7}"/>`;
-    const zz=qui?z2:z1,zt=ok(zz)?' ('+(zz>0?'+':'')+f(zz,2)+' m)':'';lab+=testo(px+r,py-r*1.2,esc(t.nome)+' '+(qui?(su?'↑':'↓')+' verso '+(altra&&altra.id!==T.id?esc(altra.nome):'')+zt:'da '+(altra?esc(altra.nome):'')+zt)+(qt?' · '+f(qt):''),false);return}
+   if(isMont(t)){const qui=t.geo.tav===T.id,px=(qui?t.geo.x1:t.geo.mont.x)*W,py=(qui?t.geo.y1:t.geo.mont.y)*H,r=sw*4.5,z1=num(t.z1),z2=num(t.z2),su=ok(z1)&&ok(z2)?z2>z1:true;
+    g+=`<circle cx="${px}" cy="${py}" r="${r}" fill="#fff" stroke="${col}" stroke-width="${sw*lw}"/><path d="M${px-r*.7} ${py-r*.7}L${px+r*.7} ${py+r*.7}M${px+r*.7} ${py-r*.7}L${px-r*.7} ${py+r*.7}" stroke="${col}" stroke-width="${sw*.7}"/>`;
+    const txt=qui?esc(t.nome)+' '+(su?'↑ sale':'↓ scende')+' '+(t.geo.mont.tav?'a '+esc(tavNome(t.geo.mont.tav)):'(arrivo da collocare)')+(ok(z2)?' '+zTxt(z2):''):esc(t.nome)+' '+(su?'arriva dal basso':'arriva dall\'alto')+' da '+esc(tavNome(t.geo.tav))+(ok(z1)?' '+zTxt(z1):'');
+    lab+=testo(px,R.tipo==='Ripresa'?py+r+fs*1.2:py-r*1.1,txt+(qt?' · '+f(qt):''),false);if(!qui||!t.geo.mont.tav)return;return}
    const G=t.geo,x1=G.x1*W,y1=G.y1*H,x2=G.x2*W,y2=G.y2*H,mx=(x1+x2)/2,my=(y1+y2)/2,vert=Math.abs(y2-y1)>Math.abs(x2-x1);
-   if(!lung0(t))g+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw*(t.inn==='Diritto'||!t.padre?1.6:1)}" stroke-linecap="round" opacity=".85"/>`;
-   if(!t.padre)g+=`<circle cx="${x1}" cy="${y1}" r="${sw*3}" fill="${col}"/>`;
-   if(leaf){const e=num(t.q)>0?esitoTerm(R,t):null,c2=e===null?(cur?'#e8251a':'#374151'):e?'#15803d':'#e8251a';g+=simbolo(t.tt||'',x2,y2,sw*5,c2);
-    lab+=testo(lung0(t)?x2+sw*3:mx,lung0(t)?y2:my,esc(t.nome)+(num(t.q)>0?' '+f(num(t.q)):''),lung0(t)||vert)}
+   if(!lung0(t))g+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw*lw*(t.inn==='Diritto'||!t.padre?1.6:1)}" stroke-linecap="round" opacity=".9"/>`;
+   if(!t.padre)g+=`<circle cx="${x1}" cy="${y1}" r="${sw*3.5}" fill="${col}"/>`;
+   if(t.comp&&t.comp.tipo){const c=CTIPI[t.comp.tipo]||CTIPI.alt,bw=sw*(c[1].length>1?7:5),bh=sw*5;g+=`<rect x="${x1-bw/2}" y="${y1-bh/2}" width="${bw}" height="${bh}" fill="#fff" stroke="${col}" stroke-width="${sw*.8}"/><text x="${x1}" y="${y1+bh*.28}" font-size="${bh*.7}" font-family="sans-serif" font-weight="700" fill="${col}" text-anchor="middle">${c[1]}</text>`;if(t.comp.sigla)lab+=testo(x1,y1-bh*.6,esc(t.comp.sigla),false)}
+   if(leaf){const e=num(t.q)>0?esitoTerm(R,t):null,c2=e===null?col:e?'#15803d':'#e8251a';g+=simbolo(t.tt||'',x2,y2,sw*5,c2);
+    if(lung0(t)){const pT=R.tratti.find(q=>q.nome===t.padre),pv=pT&&pT.geo&&!isMont(pT)&&Math.abs(pT.geo.y2-pT.geo.y1)*H>Math.abs(pT.geo.x2-pT.geo.x1)*W;lab+=pv?testo(x2+sw*2,y2,esc(t.nome)+(num(t.q)>0?' '+f(num(t.q)):''),true):testo(x2,R.tipo==='Ripresa'?y2+sw*4+fs:y2-sw*2,esc(t.nome)+(num(t.q)>0?' '+f(num(t.q)):''),false)}else lab+=testo(mx,my,esc(t.nome)+(num(t.q)>0?' '+f(num(t.q)):''),vert)}
    else if(!lung0(t))lab+=testo(mx,my,esc(t.nome)+(qt?' · '+f(qt):''),vert)})});
  if(drawFrom&&!perExport&&drawFrom.tav===T.id)g+=`<circle cx="${drawFrom.x*W}" cy="${drawFrom.y*H}" r="${sw*4}" fill="none" stroke="#e8251a" stroke-width="${sw}"/>`;
  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${g}${lab}</svg>`}
+function inAttesa(T){const L=[];S.reti.forEach(R=>R.tratti.forEach(t=>{if(isMont(t)&&!t.geo.mont.tav&&t.geo.tav!==T.id)L.push([R,t])}));return L}
 function rTav(){if(curTav&&!S.tav.some(t=>t.id===curTav))curTav=null;if(!curTav&&S.tav.length)curTav=S.tav[0].id;const T=S.tav.find(t=>t.id===curTav);
  const W0=$('tavW'),sl=W0?W0.scrollLeft:0,st=W0?W0.scrollTop:0;
  if(drawRete&&!S.reti.some(r=>r.id===drawRete))drawRete=null;if(!drawRete&&S.reti[curRete])drawRete=S.reti[curRete].id;
  if(drawFrom&&drawFrom.tav!==curTav)drawFrom=null;
- let h=`<div class="card"><div class="hd"><h2>Tavole</h2><div class="row" style="margin:0">${help('disegno').replace('Come si fa','Disegnare la rete')}${help('foto').replace('Come si fa','Foto e punti')}</div></div><div class="row">${S.tav.length?`<label style="max-width:340px">Tavola<select id="selTav">${S.tav.map(t=>`<option value="${esc(t.id)}"${t.id===curTav?' selected':''}>${esc(t.nome)}${ok(num(t.quota))?' ('+f(num(t.quota),2)+' m)':''}</option>`).join('')}</select></label>`:''}<button class="sm" data-act="impTav">Carica tavola (PDF o immagine)</button></div><p id="tavMsg" class="note">Ogni pagina di un PDF diventa una tavola: una per piano. Meglio caricarle in ufficio.</p></div>`;
- if(T){const i=S.tav.indexOf(T),pins=S.pin.filter(p=>p.tav===T.id),dis=tavMode==='draw',R=S.reti.find(r=>r.id===drawRete);
-  const msg={add:'Tocca il punto della pianta dove mettere il segnaposto.',sel:'Tocca un tratto, un terminale o un montante per vederne i dati.',term:'Tocca la fine di un tratto, oppure un punto lungo un canale, dove c\'è il terminale.',mont:'Tocca la fine del tratto da cui parte il montante.',montArr:'Tocca il punto in cui il montante arriva su questa tavola.'}[tavMode]||(tavMode.startsWith('move:')?'Tocca la nuova posizione del punto.':dis?(drawFrom?'Tocca il punto dove finisce il tratto (verso valle). «Fine linea» per staccare la penna.':'Parti da monte: tocca l\'UTA o un punto libero per iniziare, la fine di un tratto o l\'arrivo di un montante per proseguire, un punto lungo un canale per uno stacco.'):'');
+ let h=`<div class="card"><div class="hd"><h2>Tavole</h2><div class="row" style="margin:0">${help('disegno').replace('Come si fa','Disegnare la rete')}${help('foto').replace('Come si fa','Foto e punti')}</div></div><div class="row">${S.tav.length?`<label style="max-width:340px">Tavola<select id="selTav">${S.tav.map(t=>`<option value="${esc(t.id)}"${t.id===curTav?' selected':''}>${esc(t.nome)}${ok(num(t.quota))?' ('+zTxt(t.quota)+')':''}</option>`).join('')}</select></label>`:''}<button class="sm" data-act="impTav">Carica tavola (PDF o immagine)</button></div><p id="tavMsg" class="note">Una tavola per piano: ogni pagina di un PDF diventa una tavola. Meglio caricarle in ufficio.</p></div>`;
+ if(T){const i=S.tav.indexOf(T),pins=S.pin.filter(p=>p.tav===T.id),dis=tavMode==='draw',R=S.reti.find(r=>r.id===drawRete),att=inAttesa(T),ma=tavMode.startsWith('montArr:')?tavMode.slice(8).split('|'):null;
+  const msg=tavMode==='add'?'Tocca il punto della pianta dove mettere il segnaposto.':tavMode==='sel'?'Tocca un canale, un nodo o un elemento per vedere cosa puoi inserire.':tavMode.startsWith('move:')?'Tocca la nuova posizione del punto.':ma?`Il montante ${esc(ma[1])} arriva nello stesso punto della pianta di partenza. Tocca per spostarlo, oppure conferma.`:dis?(drawFrom?'Tocca il punto dove finisce il tratto, verso valle. «Fine linea» stacca la penna.':'Parti da monte: tocca l\'UTA per iniziare, la fine di un tratto o l\'arrivo di un montante per proseguire, un punto di un canale per uno stacco.'):'Tieni premuto (o tasto destro) su un canale o un nodo per inserire terminali, montanti, batterie e altri componenti.';
   h+=`<div class="card"><div class="grid">${fld('Nome tavola',inp(`tav.${i}.nome`))}${fld('Quota del piano rispetto al riferimento (m)',inp(`tav.${i}.quota`,{n:1,ph:'es. 0,00 / +3,50'}))}</div>
 <div class="row"><b>Rete</b>${S.reti.length?`<select id="selDrawRete" style="max-width:240px" aria-label="Rete da disegnare">${S.reti.map(r=>`<option value="${esc(r.id)}"${r.id===drawRete?' selected':''}>${esc(r.nome)}</option>`).join('')}</select>`:''}<button class="sm ghost" data-act="addReteDis">Nuova rete</button></div>
-<div class="row"><button class="sm${dis?'':' ghost'}" data-act="modo" data-m="draw"${R?'':' disabled'}>${dis?'Disegno attivo':'Disegna canali'}</button><button class="sm${tavMode==='term'?'':' ghost'}" data-act="modo" data-m="term"${R?'':' disabled'}>Terminale</button><button class="sm${tavMode==='mont'||tavMode==='montArr'?'':' ghost'}" data-act="modo" data-m="mont"${R?'':' disabled'}>Montante</button><button class="sm${tavMode==='sel'?'':' ghost'}" data-act="modo" data-m="sel">Seleziona</button><button class="sm${tavMode==='add'?'':' ghost'}" data-act="modo" data-m="add">Punto foto</button>${tavMode!=='vedi'?'<button class="sm ghost" data-act="modo" data-m="vedi">Fine</button>':''}</div>
+${att.length?`<div class="row">${att.map(([R2,t])=>`<span class="wa">${esc(t.nome)} (${esc(R2.nome)}) da ${esc(tavNome(t.geo.tav))} attende l'arrivo</span><button class="sm" data-act="montQui" data-r="${esc(R2.id)}" data-n="${esc(t.nome)}">Arriva su questa tavola</button>`).join('')}</div>`:''}
+<div class="row"><button class="sm${dis?'':' ghost'}" data-act="modo" data-m="draw"${R?'':' disabled'}>${dis?'Disegno attivo':'Disegna canali'}</button><button class="sm${tavMode==='sel'?'':' ghost'}" data-act="modo" data-m="sel">Inserisci elementi</button><button class="sm${tavMode==='add'?'':' ghost'}" data-act="modo" data-m="add">Punto foto</button>${tavMode!=='vedi'?'<button class="sm ghost" data-act="modo" data-m="vedi">Fine</button>':''}</div>
 ${dis?`<div class="row"><button class="sm ghost" data-act="fineLinea">Fine linea</button><button class="sm ghost" data-act="annulla">Annulla ultimo</button><button class="sm ghost" data-act="ortho">${ortho?'Solo orizz./vert.: sì':'Solo orizz./vert.: no'}</button></div>`:''}
+${ma?`<div class="row"><button class="sm" data-act="montConf">Va bene così, continua a disegnare</button></div>`:''}
 <div class="row"><button class="sm ghost" data-act="zoom" data-z="1.5">Zoom +</button><button class="sm ghost" data-act="zoom" data-z="0.667">Zoom −</button>${R&&segTav(R,T.id).length?`<button class="sm ghost" data-act="vaiRete">Tabella dei tratti</button>`:''}<button class="sm ghost" data-act="tavDel">Elimina tavola</button></div>
 ${msg?`<p class="wa">${msg}</p>`:''}
 <div class="tavwrap${tavMode!=='vedi'?' add':''}" id="tavW"><div class="tavin" style="width:${zoom*100}%"><img data-blob="${esc(T.id)}"${urls.has(T.id)?` src="${urls.get(T.id)}"`:''}${T.w?` width="${T.w}" height="${T.h}"`:''} alt="${esc(T.nome)}" id="tavImg">${reteSvg(T)}${pins.map((p,k)=>`<div class="pin ${pinClasse(p)}" style="left:${p.x*100}%;top:${p.y*100}%" data-pin="${esc(p.id)}">${k+1}${S.foto.some(x=>x.pin===p.id)?'•':''}</div>`).join('')}</div></div>
-<p class="note">Pallino pieno: partenza dall'UTA. Sui canali, nome e portata del tratto (somma dei terminali a valle). Terminali: diffusore □ con croce, griglia a righe, bocchetta, valvola ○; verde e rosso entro o fuori tolleranza. Cerchio con croce: montante verso un altro piano.</p>
+<p class="note">Blu mandata, arancio ripresa; pallino pieno: partenza dall'UTA. Sui canali, nome e portata del tratto (somma dei terminali a valle). Terminali: diffusore □ con croce, griglia a righe, bocchetta, valvola ○, in verde o rosso dopo la misura. Cerchio con croce: montante. Riquadri con lettere: componenti in linea (B batteria, S serranda, TF tagliafuoco, SL silenziatore, F filtro, R regolatore, RC recuperatore).</p>
 ${pins.length?`<div class="scroll"><table class="stack"><thead><tr><th>N.</th><th>Tipo</th><th>Elemento</th><th>Nota</th><th>Foto</th></tr></thead><tbody>${pins.map((p,k)=>`<tr><td data-l="N.">${k+1}</td><td data-l="Tipo">${esc(PINTIPI[p.tipo]||p.tipo)}</td><td data-l="Elemento">${esc(p.ref?refNome(p.tipo,p.ref):'')}</td><td data-l="Nota">${esc(p.nota||'')}</td><td><button class="sm ghost" data-act="pinApri" data-id="${esc(p.id)}">Apri (${S.foto.filter(x=>x.pin===p.id).length})</button></td></tr>`).join('')}</tbody></table></div>`:''}</div>`}
  h+=`<div class="card"><div class="hd"><h2>Tutte le foto (${S.foto.length})</h2><div class="row" style="margin:0"><button class="sm" data-act="scatta" data-k="libera" data-r="">Scatta foto libera</button><button class="sm ghost" data-act="galleria" data-k="libera" data-r="">Dalla galleria</button></div></div>${thumbs(S.foto.slice().reverse())}</div>`;
  $('t-tav').innerHTML=h;
- const W=$('tavW');if(W){W.addEventListener('click',tavClick);W.scrollLeft=sl;W.scrollTop=st;const im=$('tavImg');if(im&&!im.complete)im.addEventListener('load',()=>{W.scrollLeft=sl;W.scrollTop=st},{once:true})}}
+ const W=$('tavW');if(W){W.addEventListener('click',tavClick);W.addEventListener('contextmenu',e=>{e.preventDefault();if(Date.now()-lp.fired<900)return;lp.fired=Date.now();menuAt(e.clientX,e.clientY)});
+  W.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;clearTimeout(lp.t);const x0=e.clientX,y0=e.clientY;lp.x=x0;lp.y=y0;lp.t=setTimeout(()=>{if(Date.now()-lp.fired<900)return;lp.fired=Date.now();menuAt(x0,y0)},600)});
+  W.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-lp.x,e.clientY-lp.y)>10)clearTimeout(lp.t)});['pointerup','pointercancel'].forEach(k=>W.addEventListener(k,()=>clearTimeout(lp.t)));
+  W.scrollLeft=sl;W.scrollTop=st;const im=$('tavImg');if(im&&!im.complete)im.addEventListener('load',()=>{W.scrollLeft=sl;W.scrollTop=st},{once:true})}}
 const PINTIPI={foto:'Foto',term:'Terminale',trav:'Traversa',vent:'Ventilatore',nota:'Nota'};
+function puntoDa(cx,cy){const im=$('tavImg');if(!im)return null;const r=im.getBoundingClientRect(),x=(cx-r.left)/r.width,y=(cy-r.top)/r.height;if(x<0||x>1||y<0||y>1)return null;return {x,y,r,d:(a,b)=>Math.hypot((a.x-b.x)*r.width,(a.y-b.y)*r.height)}}
+function trova(R,P){const segs=segTav(R,curTav),d=P.d;let el=null,nodo=null,linea=null;
+ for(const t of segs){if(isMont(t)){const E=t.geo.tav===curTav?{x:t.geo.x1,y:t.geo.y1}:fine(t),dd=d(E,P);if(dd<16&&(!el||dd<el.d))el={d:dd,t}}else if(lung0(t)){const dd=d({x:t.geo.x2,y:t.geo.y2},P);if(dd<14&&(!el||dd<el.d))el={d:dd,t}}}
+ if(el)return {el:el.t};
+ for(const t of segs){if(isMont(t)||lung0(t))continue;const E={x:t.geo.x2,y:t.geo.y2},dd=d(E,P);if(dd<22&&(!nodo||dd<nodo.d))nodo={d:dd,t,E}}
+ if(nodo)return {nodo:nodo.t,E:nodo.E};
+ for(const t of segs){if(isMont(t)||lung0(t)||t.geo.tav!==curTav)continue;const pr=proj(t.geo,P),dd=d(pr,P);if(dd<18&&(!linea||dd<linea.d))linea={d:dd,t,pr}}
+ if(linea){if(linea.pr.k<.04)return {nodo:R.tratti.find(q=>q.nome===linea.t.padre)||null,E:{x:linea.t.geo.x1,y:linea.t.geo.y1},inizio:linea.t};if(linea.pr.k>.96)return {nodo:linea.t,E:{x:linea.t.geo.x2,y:linea.t.geo.y2}};return {linea:linea.t,pr:linea.pr}}
+ return {}}
 function tavClick(e){const pe=e.target.closest('.pin');if(pe&&(tavMode==='vedi'||tavMode==='sel')){dlgPin(pe.dataset.pin);return}
- if(tavMode==='vedi')return;const im=$('tavImg'),r=im.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;if(x<0||x>1||y<0||y>1)return;
- const P={x,y},d=(a,b)=>Math.hypot((a.x-b.x)*r.width,(a.y-b.y)*r.height);
+ if(Date.now()-lp.fired<900)return;
+ if(tavMode==='vedi')return;const P=puntoDa(e.clientX,e.clientY);if(!P)return;const {x,y}=P;
+ if(tavMode==='sel'){menuAt(e.clientX,e.clientY);return}
  const R=S.reti.find(q=>q.id===drawRete);
- if(R&&['draw','sel','term','mont','montArr'].includes(tavMode)){const segs=segTav(R,curTav),linee=segs.filter(t=>!isMont(t)&&!lung0(t)&&t.geo.tav===curTav);
-  const finali=()=>{let best=null;for(const t of segs){const E=fine(t);if(E.tav!==curTav)continue;const dd=d(E,P);if(dd<22&&(!best||dd<best.d))best={d:dd,t,E}}return best};
-  const suLinea=()=>{let bs=null;for(const t of linee){const pr=proj(t.geo,P),dd=d(pr,P);if(dd<18&&pr.k>.03&&pr.k<.97&&(!bs||dd<bs.d))bs={d:dd,t,pr}}return bs};
-  if(tavMode==='sel'){let bs=null;for(const t of segs){let dd;if(isMont(t)){const E=t.geo.tav===curTav?{x:t.geo.x1,y:t.geo.y1}:fine(t);dd=d(E,P)}else{const E=fine(t);dd=lung0(t)?d(E,P):d(proj(t.geo,P),P)}if(dd<22&&(!bs||dd<bs.d))bs={d:dd,t}}if(bs)dlgTratto(R,bs.t.nome);return}
-  if(tavMode==='term'){const fb=finali();let padre=null,pt=null;
-   if(fb){const leaf=!R.tratti.some(c=>c.padre===fb.t.nome);if(leaf&&!isMont(fb.t)){if(!fb.t.tt){fb.t.tt='diff';save();render()}dlgTratto(R,fb.t.nome);return}padre=fb.t;pt=fb.E}
-   else{const bs=suLinea();if(!bs)return;spezza(R,bs.t,bs.pr);padre=bs.t;pt=bs.pr}
-   const t={nome:nuovoNome(R,'D'),padre:padre.nome,inn:'Derivazione',tt:'diff',geo:{tav:curTav,x1:pt.x,y1:pt.y,x2:pt.x,y2:pt.y}};R.tratti.push(t);ultimi.push([R.id,t.nome]);save();render();dlgTratto(R,t.nome);return}
-  if(tavMode==='mont'){const fb=finali();if(!fb){mostra('Tocca la fine di un tratto già disegnato: il montante parte da lì.');return}dlgMontante(R,fb.t,fb.E);return}
-  if(tavMode==='montArr'&&montPend){const m=montPend;const t={nome:nuovoNome(R,'MT'),padre:m.padre,inn:'Derivazione',a:m.a,b:m.b,z1:m.z1,z2:m.z2,geo:{tav:m.tav,x1:m.x,y1:m.y,x2:m.x,y2:m.y,mont:{tav:curTav,x,y}}};R.tratti.push(t);ultimi.push([R.id,t.nome]);montPend=null;tavMode='draw';drawFrom={tav:curTav,x,y,padre:t.nome};save();render();return}
-  if(tavMode!=='draw')return;
-  if(!drawFrom){const best=finali();
-   if(best)drawFrom={tav:curTav,x:best.E.x,y:best.E.y,padre:best.t.nome};
-   else{const bs=suLinea();if(bs){spezza(R,bs.t,bs.pr);drawFrom={tav:curTav,x:bs.pr.x,y:bs.pr.y,padre:bs.t.nome};save()}else drawFrom={tav:curTav,x,y,padre:null}}
+ if(tavMode.startsWith('montArr:')){const [rid,n]=tavMode.slice(8).split('|'),R2=S.reti.find(q=>q.id===rid),t=R2&&R2.tratti.find(q=>q.nome===n);if(t){t.geo.mont.x=x;t.geo.mont.y=y;save();render()}return}
+ if(tavMode==='draw'&&R){
+  if(!drawFrom){const tr=trova(R,P);
+   if(tr.el&&isMont(tr.el)&&tr.el.geo.mont.tav===curTav){const E=fine(tr.el);drawFrom={tav:curTav,x:E.x,y:E.y,padre:tr.el.nome}}
+   else if(tr.nodo&&!tr.inizio)drawFrom={tav:curTav,x:tr.E.x,y:tr.E.y,padre:tr.nodo.nome};
+   else if(tr.linea){spezza(R,tr.linea,tr.pr);drawFrom={tav:curTav,x:tr.pr.x,y:tr.pr.y,padre:tr.linea.nome};save()}
+   else drawFrom={tav:curTav,x,y,padre:null};
    render();return}
-  const Q={x,y};if(ortho){if(Math.abs((x-drawFrom.x)*r.width)>=Math.abs((y-drawFrom.y)*r.height))Q.y=drawFrom.y;else Q.x=drawFrom.x}
-  if(d(Q,drawFrom)<8)return;
+  const Q={x,y};if(ortho){if(Math.abs((x-drawFrom.x)*P.r.width)>=Math.abs((y-drawFrom.y)*P.r.height))Q.y=drawFrom.y;else Q.x=drawFrom.x}
+  if(P.d(Q,drawFrom)<8)return;
   const pT=drawFrom.padre?R.tratti.find(t=>t.nome===drawFrom.padre):null;let inn='Derivazione';
-  if(pT&&!R.tratti.some(t=>t.padre===pT.nome&&t.inn==='Diritto')){if(isMont(pT))inn='Diritto';else if(pT.geo&&!lung0(pT)){const ax=pT.geo.x2-pT.geo.x1,ay=pT.geo.y2-pT.geo.y1,bx=Q.x-drawFrom.x,by=Q.y-drawFrom.y,c=(ax*bx*r.width*r.width+ay*by*r.height*r.height)/(Math.hypot(ax*r.width,ay*r.height)*Math.hypot(bx*r.width,by*r.height)||1);if(c>.9)inn='Diritto'}}
+  if(pT&&!R.tratti.some(t=>t.padre===pT.nome&&t.inn==='Diritto')){if(isMont(pT))inn='Diritto';else if(pT.geo&&!lung0(pT)){const W=P.r.width,H=P.r.height,ax=(pT.geo.x2-pT.geo.x1)*W,ay=(pT.geo.y2-pT.geo.y1)*H,bx=(Q.x-drawFrom.x)*W,by=(Q.y-drawFrom.y)*H,c=(ax*bx+ay*by)/(Math.hypot(ax,ay)*Math.hypot(bx,by)||1);if(c>.9)inn='Diritto'}}
   const t={nome:nuovoNome(R),padre:pT?pT.nome:'',inn,a:inn==='Diritto'&&pT?pT.a||'':'',b:inn==='Diritto'&&pT?pT.b||'':'',geo:{tav:curTav,x1:drawFrom.x,y1:drawFrom.y,x2:Q.x,y2:Q.y}};
   R.tratti.push(t);ultimi.push([R.id,t.nome]);drawFrom={tav:curTav,x:Q.x,y:Q.y,padre:t.nome};save();render();return}
  if(tavMode.startsWith('move:')){const p=S.pin.find(q=>q.id===tavMode.slice(5));if(p){p.x=x;p.y=y}tavMode='vedi';save();render();return}
  if(tavMode!=='add')return;
  const p={id:uid(),tav:curTav,x,y,tipo:'foto',ref:'',nota:''};S.pin.push(p);tavMode='vedi';save();render();dlgPin(p.id)}
-function dlgMontante(R,padre,E){const T=S.tav.find(t=>t.id===curTav),altre=S.tav;montPend={padre:padre.nome,tav:curTav,x:E.x,y:E.y,z1:T&&T.quota||'',z2:'',a:'',b:'',arr:(altre.find(t=>t.id!==curTav)||T).id};
- const draw=()=>{const m=montPend;if(!m){chiudi();return}dialogo(`<div class="hd"><h2>Montante da ${esc(padre.nome)}</h2><button class="sm ghost" data-act="montNo">Annulla</button></div>
-<p class="note">Il montante porta l'aria a un altro piano. Scegli la tavola di arrivo e le quote rispetto al piano di riferimento; poi tocchi il punto di arrivo sulla tavola.</p>
-<div class="grid"><label>Tavola di arrivo<select id="montArr">${altre.map(t=>`<option value="${esc(t.id)}"${t.id===m.arr?' selected':''}>${esc(t.nome)}${t.id===curTav?' (questa)':''}${ok(num(t.quota))?' · '+f(num(t.quota),2)+' m':''}</option>`).join('')}</select></label>
-<label>Quota di partenza (m)<input id="montZ1" inputmode="decimal" value="${esc(m.z1)}"></label><label>Quota di arrivo (m)<input id="montZ2" inputmode="decimal" value="${esc(m.z2||(S.tav.find(t=>t.id===m.arr)?.quota??''))}"></label><label>Lato a / Ø mm<input id="montA" inputmode="decimal"></label><label>Lato b mm<input id="montB" inputmode="decimal" placeholder="vuoto se Ø"></label></div>
-<div class="row"><button data-act="montOk">Scegli il punto di arrivo</button></div>`)};draw()}
+/* menu contestuale */
+function menuAt(cx,cy){const P=puntoDa(cx,cy),R=S.reti.find(q=>q.id===drawRete);if(!P)return;const tr=R?trova(R,P):{},az=[],fatto=()=>{save();render()};
+ const nuovoTerm=(padre,pt)=>{const t={nome:nuovoNome(R,'D'),padre:padre.nome,inn:'Derivazione',tt:'diff',geo:{tav:curTav,x1:pt.x,y1:pt.y,x2:pt.x,y2:pt.y}};R.tratti.push(t);ultimi.push([R.id,t.nome]);fatto();dlgTratto(R,t.nome)};
+ const puntoFoto=()=>{const p={id:uid(),tav:curTav,x:P.x,y:P.y,tipo:'foto',ref:'',nota:''};S.pin.push(p);fatto();dlgPin(p.id)};
+ let tit='';
+ if(tr.el){const t=tr.el;tit=(isMont(t)?'Montante ':'Terminale ')+t.nome;
+  az.push(['Dati e misure',()=>dlgTratto(R,t.nome)]);
+  if(isMont(t)&&t.geo.mont.tav===curTav){az.push(['Continua a disegnare da qui',()=>{const E=fine(t);drawFrom={...E,padre:t.nome};tavMode='draw';render()}]);az.push(['Sposta il punto di arrivo',()=>{tavMode='montArr:'+R.id+'|'+t.nome;render()}])}
+  if(!isMont(t))az.push(['Collega un segnaposto con foto',()=>{const p={id:uid(),tav:curTav,x:t.geo.x2,y:t.geo.y2,tipo:'term',ref:R.id+'|'+t.nome,nota:''};S.pin.push(p);fatto();dlgPin(p.id)}])}
+ else if(tr.nodo&&!tr.inizio){const t=tr.nodo,leaf=!R.tratti.some(c=>c.padre===t.nome),dir=R.tratti.find(c=>c.padre===t.nome&&c.inn==='Diritto'&&!isMont(c));tit='Fine del tratto '+t.nome;
+  if(leaf)az.push(['Terminale in fondo al canale',()=>{t.tt=t.tt||'diff';fatto();dlgTratto(R,t.nome)}]);
+  az.push(['Terminale su questo punto (stacco)',()=>nuovoTerm(t,tr.E)]);
+  az.push(['Montante verso un altro piano',()=>dlgMontante(R,t,tr.E)]);
+  if(dir)az.push(['Componente in linea (batteria, serranda…)',()=>dlgComp(R,dir.nome)]);
+  az.push(['Continua a disegnare da qui',()=>{drawFrom={tav:curTav,x:tr.E.x,y:tr.E.y,padre:t.nome};tavMode='draw';render()}]);
+  az.push(['Dati del tratto '+t.nome,()=>dlgTratto(R,t.nome)])}
+ else if(tr.linea){const t=tr.linea;tit='Canale '+t.nome;
+  az.push(['Diffusore o bocchetta sul canale',()=>{spezza(R,t,tr.pr);nuovoTerm(t,tr.pr)}]);
+  az.push(['Montante da qui (stacco)',()=>{spezza(R,t,tr.pr);dlgMontante(R,t,tr.pr)}]);
+  az.push(['Componente in linea (batteria, serranda…)',()=>{const t2=spezza(R,t,tr.pr);fatto();dlgComp(R,t2.nome)}]);
+  az.push(['Stacco: disegna un ramo da qui',()=>{spezza(R,t,tr.pr);drawFrom={tav:curTav,x:tr.pr.x,y:tr.pr.y,padre:t.nome};tavMode='draw';fatto()}]);
+  az.push(['Dati del tratto '+t.nome,()=>dlgTratto(R,t.nome)])}
+ else{tit='Punto libero';if(R)az.push(['Inizia a disegnare da qui (partenza dall\'UTA)',()=>{drawFrom={tav:curTav,x:P.x,y:P.y,padre:null};tavMode='draw';render()}])}
+ az.push(['Punto foto qui',puntoFoto]);
+ menuAz={};az.forEach(([l,fn],k)=>menuAz['m'+k]=fn);
+ dialogo(`<div class="hd"><h2>${esc(tit)}</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div>${R?`<p class="note">Rete: ${esc(R.nome)}</p>`:''}<div style="display:grid;gap:8px">${az.map(([l],k)=>`<button class="ghost" data-act="menu" data-k="m${k}">${esc(l)}</button>`).join('')}</div>`)}
+function dlgComp(R,nome){const t=R.tratti.find(q=>q.nome===nome);if(!t)return;t.comp=t.comp||{tipo:'ser'};const ri=S.reti.indexOf(R),i=R.tratti.indexOf(t),q=`reti.${ri}.tratti.${i}.comp.`;
+ const draw=()=>dialogo(`<div class="hd"><h2>Componente all'inizio di ${esc(t.nome)}</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div><div class="grid">${fld('Tipo',sel(q+'tipo',Object.entries(CTIPI).map(([k,v])=>[k,v[0]])))}${fld('Sigla',inp(q+'sigla',{ph:'es. BF1'}))}${fld('Δp di progetto Pa',inp(q+'dp',{n:1}))}${fld('Note',inp(q+'nota'))}</div><div class="row"><button class="sm ghost" data-act="compDel" data-r="${esc(R.id)}" data-n="${esc(t.nome)}">Togli componente</button></div>`,draw);save();draw()}
+function dlgMontante(R,padre,E){const altre=S.tav.filter(t=>t.id!==curTav),T=S.tav.find(t=>t.id===curTav);
+ dialogo(`<div class="hd"><h2>Montante da ${esc(padre.nome)}</h2><button class="sm ghost" data-act="chiudi">Annulla</button></div>
+<p class="note">Il montante porta l'aria a un altro piano. Se la tavola di quel piano non è ancora caricata, scegli «da collocare»: quando la carichi, il montante ti aspetta lì.</p>
+<div class="grid"><label>Piano di arrivo<select id="montArr">${altre.map(t=>`<option value="${esc(t.id)}">${esc(t.nome)}${ok(num(t.quota))?' · '+zTxt(t.quota):''}</option>`).join('')}<option value="">Da collocare (tavola non ancora caricata)</option></select></label>
+<label>Quota di partenza (m)<input id="montZ1" inputmode="decimal" value="${esc(T&&T.quota||'')}"></label><label>Quota di arrivo (m)<input id="montZ2" inputmode="decimal" value="${esc(altre[0]&&altre[0].quota||'')}"></label><label>Lato a / Ø mm<input id="montA" inputmode="decimal"></label><label>Lato b mm<input id="montB" inputmode="decimal" placeholder="vuoto se Ø"></label></div>
+<div class="row"><button data-act="montOk" data-r="${esc(R.id)}" data-n="${esc(padre.nome)}" data-x="${E.x}" data-y="${E.y}">Crea montante</button></div>`)}
 function dlgTratto(R,nome){const t0=R.tratti.find(q=>q.nome===nome);const draw=()=>{const t=t0;if(!t||!R.tratti.includes(t)){chiudi();return}const ri=S.reti.indexOf(R),i=R.tratti.indexOf(t),q=`reti.${ri}.tratti.${i}.`,figli=R.tratti.filter(c=>c.padre===t.nome),qt=qTratti(R).get(t.nome)||0,mt=isMont(t);
- dialogo(`<div class="hd"><h2>${mt?'Montante':figli.length?'Tratto':'Terminale'} ${esc(t.nome)}</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div><p class="note">${t.padre?'Arriva da '+esc(t.padre):'Partenza della rete'}${figli.length?' · alimenta '+figli.map(c=>esc(c.nome)).join(', '):''} · portata del tratto ${f(qt)} m³/h${mt&&ok(num(t.z1))&&ok(num(t.z2))?' · dislivello '+f(Math.abs(num(t.z2)-num(t.z1)),2)+' m':''}</p>
-<div class="grid">${fld('Nome',inp(q+'nome'))}${t.padre&&!lung0(t)?fld('Tipo di tratto',sel(q+'inn',[['Derivazione','Nuovo ramo'],['Diritto','Prosegue il padre']])):''}${mt?fld('Quota partenza m',inp(q+'z1',{n:1}))+fld('Quota arrivo m',inp(q+'z2',{n:1})):''}${lung0(t)?'':fld('Lato a / Ø mm',inp(q+'a',{n:1}))+fld('Lato b mm',inp(q+'b',{n:1,ph:'vuoto se Ø'}))}${figli.length||mt?'':fld('Tipo di terminale',sel(q+'tt',[['','–']].concat(Object.entries(TTIPI))))+fld('Portata m³/h',inp(q+'q',{n:1}))+fld('Locale',inp(q+'loc'))+fld('Modello',inp(q+'mod',{list:'dlA2'}))}${fld('Descrizione',inp(q+'des'))}</div><datalist id="dlA2">${S.archivio.map(a=>`<option value="${esc(a.cod)}">`).join('')}</datalist>
-<div class="row">${lung0(t)?'':`<button class="sm" data-act="contDa" data-n="${esc(t.nome)}">Continua da qui</button>`}<button class="sm ghost" data-act="delTratto" data-n="${esc(t.nome)}">Elimina${figli.length?' con quelli a valle':''}</button></div>`,draw)};draw()}
+ dialogo(`<div class="hd"><h2>${mt?'Montante':figli.length?'Tratto':'Terminale'} ${esc(t.nome)}</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div><p class="note">${t.padre?'Arriva da '+esc(t.padre):'Partenza della rete'}${figli.length?' · alimenta '+figli.map(c=>esc(c.nome)).join(', '):''} · portata del tratto ${f(qt)} m³/h${mt?' · da '+esc(tavNome(t.geo.tav))+' a '+(t.geo.mont.tav?esc(tavNome(t.geo.mont.tav)):'(da collocare)')+(ok(num(t.z1))&&ok(num(t.z2))?' · dislivello '+f(Math.abs(num(t.z2)-num(t.z1)),2)+' m':''):''}</p>
+<div class="grid">${fld('Nome',inp(q+'nome'))}${t.padre&&!lung0(t)&&!mt?fld('Tipo di tratto',sel(q+'inn',[['Derivazione','Nuovo ramo'],['Diritto','Prosegue il padre']])):''}${mt?fld('Quota partenza m',inp(q+'z1',{n:1}))+fld('Quota arrivo m',inp(q+'z2',{n:1})):''}${lung0(t)?'':fld('Lato a / Ø mm',inp(q+'a',{n:1}))+fld('Lato b mm',inp(q+'b',{n:1,ph:'vuoto se Ø'}))}${figli.length||mt?'':fld('Tipo di terminale',sel(q+'tt',[['','–']].concat(Object.entries(TTIPI))))+fld('Portata m³/h',inp(q+'q',{n:1}))+fld('Locale',inp(q+'loc'))+fld('Modello',inp(q+'mod',{list:'dlA2'}))}${fld('Descrizione',inp(q+'des'))}</div><datalist id="dlA2">${S.archivio.map(a=>`<option value="${esc(a.cod)}">`).join('')}</datalist>
+${t.comp&&t.comp.tipo?`<p class="note">Componente all'inizio del tratto: ${esc((CTIPI[t.comp.tipo]||CTIPI.alt)[0])} ${esc(t.comp.sigla||'')}${t.comp.dp?' · Δp '+esc(t.comp.dp)+' Pa':''} <button class="sm ghost" data-act="compApri" data-r="${esc(R.id)}" data-n="${esc(t.nome)}">Modifica</button></p>`:''}
+<div class="row">${lung0(t)?'':`<button class="sm" data-act="contDa" data-n="${esc(t.nome)}">Continua da qui</button>`}${figli.length||mt?'':fotoBtn('term',R.id+'|'+t.nome,'Foto')}<button class="sm ghost" data-act="delTratto" data-n="${esc(t.nome)}">Elimina${figli.length?' con quelli a valle':''}</button></div>`,draw)};draw()}
 function refOpts(tipo){if(tipo==='term'){const o=[['','–']];S.reti.forEach(R=>R.tratti.filter(t=>num(t.q)>0).forEach(t=>o.push([R.id+'|'+t.nome,t.nome+(t.loc?' · '+t.loc:'')+' ('+R.nome+')'])));return o}
  if(tipo==='trav')return [['','–']].concat(S.trav.map(t=>[t.id,t.sig]));if(tipo==='vent')return [['','–']].concat(S.vent.map(v=>[v.id,v.sig]));return null}
 function dlgPin(id){const draw=()=>{const p=S.pin.find(q=>q.id===id);if(!p){chiudi();return}const i=S.pin.indexOf(p),ro=refOpts(p.tipo);
@@ -323,8 +366,8 @@ function wbBuild(){const X=XLSX,wb=X.utils.book_new(),add=(n,aoa,w)=>{const ws=X
   R.tratti.filter(t=>num(t.q)>0).forEach(t=>{const m=t.mis||{},L=lastQ(t),[lo,hi,nl]=tollTerm(R,t),sc=(L.q/num(t.q)-1)*100,rr=M.rOf.get(t.nome),row=[R.nome,t.nome,rr&&rr.padre&&rr.leaf?rr.padre.id:rr?rr.id:'',t.loc||'',TOLL[R.cl||'G'].nome,nl,t.mod||'',METODI[m.met||'bal'],m.met==='ak'?(num(m.Ak)||num(arch(t.mod)?.Ak)||''):m.St||'',r1(num(t.q)),ls(num(t.q))],w=new Set();
    for(let g=0;g<ng;g++){const k=qTerm(t,g);row.push(r1(k.q));if(k.w)w.add(k.w)}
    row.push(r1(L.q),ls(L.q),r1(sc),lo+' / +'+hi,ok(sc)?(sc>=lo&&sc<=hi?'OK':'Fuori'):'',[...w].join('; '),fotoNumeri('term',R.id+'|'+t.nome));te.push(row)})});
- const tr=[['Rete','Tratto','Padre','Tipo','Lato a / Ø mm','Lato b mm','Portata tratto m³/h','Portata terminale m³/h','Terminale','Locale','Quota da m','Quota a m','Tavola','Descrizione']];
- S.reti.forEach(R=>{const Q=qTratti(R);R.tratti.forEach(t=>{const T=t.geo?S.tav.find(x=>x.id===t.geo.tav):null;tr.push([R.nome,t.nome,t.padre||'',isMont(t)?'Montante':t.inn==='Diritto'?'Prosegue il padre':'Nuovo ramo',t.a||'',t.b||'',r1(Q.get(t.nome)),num(t.q)>0?num(t.q):'',TTIPI[t.tt]||'',t.loc||'',t.z1||'',t.z2||'',T?T.nome:'',t.des||''])})});add('Tratti',tr,[14,10,10,16,10,9,12,12,14,14,8,8,16,24]);
+ const tr=[['Rete','Tratto','Padre','Tipo','Lato a / Ø mm','Lato b mm','Portata tratto m³/h','Portata terminale m³/h','Terminale','Locale','Quota da m','Quota a m','Tavola','Componente','Descrizione']];
+ S.reti.forEach(R=>{const Q=qTratti(R);R.tratti.forEach(t=>{const T=t.geo?S.tav.find(x=>x.id===t.geo.tav):null;tr.push([R.nome,t.nome,t.padre||'',isMont(t)?'Montante':t.inn==='Diritto'?'Prosegue il padre':'Nuovo ramo',t.a||'',t.b||'',r1(Q.get(t.nome)),num(t.q)>0?num(t.q):'',TTIPI[t.tt]||'',t.loc||'',t.z1||'',t.z2||'',T?T.nome:'',t.comp&&t.comp.tipo?(CTIPI[t.comp.tipo]||CTIPI.alt)[0]+(t.comp.sigla?' '+t.comp.sigla:'')+(t.comp.dp?' Δp '+t.comp.dp+' Pa':''):'',t.des||''])})});add('Tratti',tr,[14,10,10,16,10,9,12,12,14,14,8,8,16,22,24]);
  add('Rami',ra,[14,12,16,12,12,10,14,12,18,12,8]);add('Terminali',te,[14,12,12,14,22,8,18,22,10,10,9].concat(Array(ng).fill(10),[10,9,8,11,7,30,14]));
  const fo=[['N.','File','Collegata a','Tavola','Punto','Nota','Data']];fotoElenco().forEach(x=>{const p=x.f.pin&&S.pin.find(q=>q.id===x.f.pin),t=p&&S.tav.find(q=>q.id===p.tav);fo.push([x.n,x.file,linkNome(x.f),t?t.nome:'',p?pinNum(p):'',x.f.nota||'',dataOra(x.f.ts)])});add('Foto',fo,[5,34,40,20,6,40,14]);
  return X.write(wb,{bookType:'xlsx',type:'array'})}
@@ -382,10 +425,18 @@ const ACT={
  fotoApri:(i,b)=>{dlgFoto(b.dataset.id);return 'no'},
  fotoDel:(i,b)=>{const id=b.dataset.id;conferma('Eliminare la foto?','La foto viene cancellata dal telefono.',async()=>{S.foto=S.foto.filter(x=>x.id!==id);await DB.delBlob(id);urls.delete(id);save();render()});return 'no'},
  tavAdd:()=>{tavMode=tavMode==='add'?'vedi':'add'},
- modo:(i,b)=>{const m=b.dataset.m;tavMode=tavMode===m||(m==='mont'&&tavMode==='montArr')?'vedi':m;montPend=null;if(tavMode!=='draw')drawFrom=null;return 'r'},
+ modo:(i,b)=>{const m=b.dataset.m;tavMode=tavMode===m?'vedi':m;if(tavMode!=='draw')drawFrom=null;return 'r'},
  fineLinea:()=>{drawFrom=null;return 'r'},
- montNo:()=>{montPend=null;tavMode='vedi';chiudi();return 'no'},
- montOk:()=>{const m=montPend;if(!m)return 'no';m.arr=$('montArr').value;m.z1=$('montZ1').value;m.z2=$('montZ2').value;m.a=$('montA').value;m.b=$('montB').value;curTav=m.arr;drawFrom=null;tavMode='montArr';chiudi();return 'no'},ortho:()=>{ortho=!ortho;return 'r'},
+ menu:(i,b)=>{const fn=menuAz[b.dataset.k];lp.fired=0;$('dlg').classList.remove('on');dlgRefresh=null;fn&&fn();return 'no'},
+ montOk:(i,b)=>{const R=S.reti.find(r=>r.id===b.dataset.r);if(!R)return 'no';const arr=$('montArr').value,x=+b.dataset.x,y=+b.dataset.y;
+  const t={nome:nuovoNome(R,'MT'),padre:b.dataset.n,inn:'Derivazione',a:$('montA').value,b:$('montB').value,z1:$('montZ1').value,z2:$('montZ2').value,geo:{tav:curTav,x1:x,y1:y,x2:x,y2:y,mont:{tav:arr||null,x,y}}};
+  if(!t.z2&&arr){const T=S.tav.find(q=>q.id===arr);if(T&&T.quota!=null)t.z2=T.quota}
+  R.tratti.push(t);ultimi.push([R.id,t.nome]);drawFrom=null;$('dlg').classList.remove('on');dlgRefresh=null;
+  if(arr){curTav=arr;tavMode='montArr:'+R.id+'|'+t.nome}else tavMode='vedi';save();render();return 'no'},
+ montQui:(i,b)=>{const R=S.reti.find(r=>r.id===b.dataset.r),t=R&&R.tratti.find(q=>q.nome===b.dataset.n);if(!t)return 'no';t.geo.mont.tav=curTav;const T=S.tav.find(q=>q.id===curTav);if(!t.z2&&T&&T.quota!=null)t.z2=T.quota;drawRete=R.id;tavMode='montArr:'+R.id+'|'+t.nome},
+ montConf:()=>{const [rid,n]=tavMode.slice(8).split('|'),R=S.reti.find(q=>q.id===rid),t=R&&R.tratti.find(q=>q.nome===n);if(t){drawRete=R.id;const E=fine(t);drawFrom={...E,padre:t.nome}}tavMode='draw';return 'r'},
+ compApri:(i,b)=>{const R=S.reti.find(r=>r.id===b.dataset.r);dlgComp(R,b.dataset.n);return 'no'},
+ compDel:(i,b)=>{const R=S.reti.find(r=>r.id===b.dataset.r),t=R&&R.tratti.find(q=>q.nome===b.dataset.n);if(t)delete t.comp;chiudi();save();return 'no'},
  addReteDis:()=>{S.reti.push({id:uid(),nome:'Rete '+(S.reti.length+1),tipo:'Mandata',perd:'',cl:'G',tratti:[],ngiri:3,ref:{},met:'prop'});curRete=S.reti.length-1;drawRete=S.reti[curRete].id;tavMode='draw';drawFrom=null},
  annulla:()=>{const u=ultimi.pop();if(!u)return 'r';const R=S.reti.find(r=>r.id===u[0]);if(!R)return 'r';const t=R.tratti.find(q=>q.nome===u[1]);if(t&&!R.tratti.some(c=>c.padre===t.nome)){R.tratti.splice(R.tratti.indexOf(t),1);const p=t.padre?R.tratti.find(q=>q.nome===t.padre):null;drawFrom=p&&p.geo?{...fine(p),padre:p.nome}:null}},
  vaiRete:()=>{const k=S.reti.findIndex(r=>r.id===drawRete);if(k>=0)curRete=k;vai('rete');return 'no'},

@@ -59,7 +59,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 /* tavole */
 .tavwrap{position:relative;overflow:auto;max-height:72vh;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:pan-x pan-y pinch-zoom}
 .tavin{position:relative;transform-origin:0 0}
-.tavin img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+.tavin img{display:block;width:100%;height:auto;-webkit-touch-callout:none;user-select:none;-webkit-user-drag:none}
 .pin{position:absolute;transform:translate(-50%,-100%);min-width:28px;height:28px;border-radius:14px 14px 14px 2px;background:var(--blue);color:#fff;font:700 13px/28px system-ui;text-align:center;padding:0 6px;border:2px solid #fff;box-shadow:0 1px 4px #0008;cursor:pointer}
 .pin.ok{background:#15803d}.pin.ko{background:var(--red)}.pin.na{background:#6b7280}.pin.nota{background:#b45309}
 .tavwrap.add{cursor:crosshair;outline:3px solid var(--red)}
