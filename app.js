@@ -1,0 +1,330 @@
+/* TAB aria Greenhaus — interfaccia. Tutto resta sul telefono (IndexedDB) finché non si esporta. */
+'use strict';
+const VERSIONE='1.0.0';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f=(x,d=0)=>ok(x)?x.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
+const pc=x=>ok(x)?(x>0?'+':'')+f(x*100,1)+'%':'–';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const dataOra=t=>t?new Date(t).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'mai';
+
+/* ============ stato ============ */
+const blank=()=>({id:uid(),v:2,upd:Date.now(),exp:0,commessa:{nome:'Nuova commessa',cliente:'',impianto:'',indirizzo:'',data:today(),tecnico:'',squadra:'',note:'',strumenti:[]},check:{},reti:[],vent:[],trav:[],archivio:[],rapide:{},tav:[],pin:[],foto:[]});
+function fix(s){const b=blank();s=Object.assign(b,s);s.commessa=Object.assign(blank().commessa,s.commessa);
+ ['reti','vent','trav','archivio','tav','pin','foto'].forEach(k=>{if(!Array.isArray(s[k]))s[k]=[]});
+ s.reti.forEach(r=>{r.tratti=r.tratti||[];r.ngiri=r.ngiri||3;r.ref=r.ref||{};r.id=r.id||uid()});s.vent.forEach(v=>{v.id=v.id||uid();v.V=v.V||[];v.I=v.I||[]});s.trav.forEach(t=>{t.id=t.id||uid()});return s}
+let S=blank(), tab='commessa', curRete=0, index=[], curTav=null, tavMode='vedi', zoom=1, guidaApri=null;
+const urls=new Map();
+
+/* ============ salvataggio ============ */
+function save(){S.upd=Date.now();clearTimeout(save.t);save.t=setTimeout(scrivi,500);banner()}
+async function scrivi(){try{await DB.put(JSON.parse(JSON.stringify(S)));localStorage.setItem('tab-cur',S.id);upIndex()}catch(e){mostra('Errore di salvataggio sul telefono: '+e.message)}}
+function upIndex(){const e={id:S.id,nome:S.commessa.nome,upd:S.upd},i=index.findIndex(x=>x.id===S.id);if(i<0)index.unshift(e);else index[i]=e;drawSel()}
+function drawSel(){$('selCom').innerHTML=index.slice().sort((a,b)=>b.upd-a.upd).map(x=>`<option value="${esc(x.id)}"${x.id===S.id?' selected':''}>${esc(x.nome||'(senza nome)')}</option>`).join('')}
+async function apri(id){const s=await DB.get(id);if(s){S=fix(s);curRete=0;curTav=null;localStorage.setItem('tab-cur',S.id);drawSel();render();banner()}}
+function banner(){const b=$('banner'),dati=S.reti.length||S.foto.length||S.trav.length||S.vent.length;
+ if(dati&&S.upd>S.exp+60000&&Date.now()-Math.max(S.exp,S.creato||0)>6*3600e3){b.hidden=false;b.innerHTML=`Modifiche non esportate (ultimo export: ${esc(dataOra(S.exp))}). <button class="sm" data-act="vaiExport">Esporta</button>`}else b.hidden=true}
+
+/* ============ binding ============ */
+function getP(p){return p.split('.').reduce((o,k)=>o==null?o:o[k],S)}
+function setP(p,v){const k=p.split('.');let o=S;for(let j=0;j<k.length-1;j++){const x=k[j];if(o[x]==null)o[x]=/^\d+$/.test(k[j+1])?[]:{};o=o[x]}o[k[k.length-1]]=v}
+const inp=(p,o={})=>`<input data-b="${p}" value="${esc(getP(p)??'')}"${o.n?' inputmode="decimal"':''}${o.ph?` placeholder="${esc(o.ph)}"`:''}${o.cls?` class="${o.cls}"`:''}${o.list?` list="${o.list}"`:''} aria-label="${esc(o.al||o.ph||p)}">`;
+const sel=(p,opts,o={})=>{const v=getP(p)??'';return `<select data-b="${p}"${o.cls?` class="${o.cls}"`:''} aria-label="${esc(o.al||p)}">${opts.map(([k,t])=>`<option value="${esc(k)}"${String(k)===String(v)?' selected':''}>${esc(t)}</option>`).join('')}</select>`};
+const fld=(lab,html)=>`<label>${esc(lab)}${html}</label>`;
+const help=id=>`<button class="help" data-act="guida" data-g="${id}">Come si fa</button>`;
+document.addEventListener('change',e=>{const el=e.target;
+ if(el.id==='selRete'){curRete=+el.value;render();return}
+ if(el.id==='selTav'){curTav=el.value;render();return}
+ if(!el.dataset||!el.dataset.b)return;setP(el.dataset.b,el.value);if(el.dataset.b==='commessa.nome')upIndex();save();
+ if(el.closest('#dlg')){dlgRefresh&&dlgRefresh();return}
+ setTimeout(()=>{const a=document.activeElement?.dataset?.b;const y=scrollY;render();scrollTo(0,y);if(a){const n=document.querySelector(`main [data-b="${CSS.escape(a)}"]`);n&&n.focus({preventScroll:true})}},0)});
+
+/* ============ dialoghi ============ */
+let dlgRefresh=null;
+function dialogo(html,refresh){$('dlgBox').innerHTML=html;$('dlg').classList.add('on');dlgRefresh=refresh||null;hydrate()}
+function chiudi(){$('dlg').classList.remove('on');$('dlgBox').innerHTML='';dlgRefresh=null;render()}
+function conferma(t,m,fn){dialogo(`<h2>${esc(t)}</h2><p>${esc(m)}</p><div class="row"><button data-act="okConf">Conferma</button><button class="ghost" data-act="chiudi">Annulla</button></div>`);conferma.fn=fn}
+function mostra(m){dialogo(`<p>${esc(m)}</p><div class="row"><button data-act="chiudi">Ok</button></div>`)}
+$('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')chiudi()});
+
+/* ============ foto ============ */
+async function blobURL(id){if(urls.has(id))return urls.get(id);const b=await DB.getBlob(id);if(!b)return '';const u=URL.createObjectURL(b);urls.set(id,u);return u}
+function hydrate(){document.querySelectorAll('img[data-blob]:not([src])').forEach(async im=>{const u=await blobURL(im.dataset.blob);if(u)im.src=u})}
+async function riduci(file,max,q){let bmp;try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){bmp=await createImageBitmap(file)}
+ const k=Math.min(1,max/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+ return {blob:await new Promise(r=>c.toBlob(r,'image/jpeg',q)),w:c.width,h:c.height}}
+let fotoLink=null;
+function prendiFoto(link,galleria){fotoLink=link;$(galleria?'galIn':'camIn').click()}
+async function fotoIn(e){const fl=[...e.target.files];e.target.value='';if(!fl.length||!fotoLink)return;
+ for(const file of fl){try{const r=await riduci(file,1800,.82),id=uid();await DB.putBlob(id,r.blob);S.foto.push({id,ts:Date.now(),k:fotoLink.k,r:fotoLink.r||'',pin:fotoLink.pin||null,nota:''})}catch(err){mostra('Foto non salvata: '+err.message)}}
+ save();if($('dlg').classList.contains('on')&&dlgRefresh)dlgRefresh();else render()}
+$('camIn').addEventListener('change',fotoIn);$('galIn').addEventListener('change',fotoIn);
+const fotoDi=(k,r)=>S.foto.filter(x=>x.k===k&&x.r===r);
+function fotoBtn(k,r,lab='Foto'){const n=fotoDi(k,r).length;return `<button class="sm ghost" data-act="fotoEl" data-k="${esc(k)}" data-r="${esc(r)}">${lab}${n?` (${n})`:''}</button>`}
+const thumbs=L=>L.length?`<div class="thumbs">${L.map(x=>`<button data-act="fotoApri" data-id="${esc(x.id)}" aria-label="Apri foto"><img data-blob="${esc(x.id)}" alt="${esc(x.nota||'foto')}"></button>`).join('')}</div>`:'<p class="note">Nessuna foto.</p>';
+function linkNome(x){if(x.pin){const p=S.pin.find(q=>q.id===x.pin);if(p){const t=S.tav.find(q=>q.id===p.tav);return 'Punto '+pinNum(p)+(t?' su '+t.nome:'')+(p.ref?' · '+refNome(p.tipo,p.ref):'')}}
+ if(x.k==='libera'||!x.k)return 'Foto libera';return refNome(x.k,x.r)}
+function refNome(k,r){if(!r)return k==='nota'?'Nota':'—';
+ if(k==='term'){const[rid,n]=r.split('|');const R=S.reti.find(q=>q.id===rid);return 'Terminale '+n+(R?' ('+R.nome+')':'')}
+ if(k==='trav'){const t=S.trav.find(q=>q.id===r);return 'Traversa '+(t?t.sig:'?')}
+ if(k==='vent'){const v=S.vent.find(q=>q.id===r);return 'Ventilatore '+(v?v.sig:'?')}
+ if(k==='check')return 'Check list';if(k==='ramo'){const[rid,n]=r.split('|');return 'Ramo '+n}return r}
+function dlgFotoElemento(k,r,tit){const draw=()=>dialogo(`<div class="hd"><h2>${esc(tit)}</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div><div class="row"><button data-act="scatta" data-k="${esc(k)}" data-r="${esc(r)}">Scatta foto</button><button class="ghost" data-act="galleria" data-k="${esc(k)}" data-r="${esc(r)}">Dalla galleria</button></div>${thumbs(fotoDi(k,r))}`,draw);draw()}
+function dlgFoto(id){const x=S.foto.find(q=>q.id===id);if(!x)return;const i=S.foto.indexOf(x);
+ dialogo(`<div class="hd"><h2>Foto</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div><img class="fbig" data-blob="${esc(id)}" alt=""><p class="note">${esc(linkNome(x))} · ${esc(dataOra(x.ts))}</p>${fld('Nota',`<textarea data-b="foto.${i}.nota" rows="2">${esc(x.nota)}</textarea>`)}<div class="row"><button class="ghost sm" data-act="fotoDel" data-id="${esc(id)}">Elimina foto</button></div>`)}
+
+/* ============ schede ============ */
+const TABS=[['commessa','Commessa'],['check','Check list'],['rete','Rete'],['vent','Ventilatori'],['trav','Traverse'],['term','Terminali'],['bil','Bilanciamento'],['tav','Tavole e foto'],['rapide','Calcoli'],['guida','Guida'],['export','Export']];
+$('tabs').innerHTML=TABS.map(([k,t])=>`<button role="tab" data-tab="${k}">${t}</button>`).join('');
+$('tabs').addEventListener('click',e=>{const k=e.target.dataset.tab;if(k)vai(k)});
+function vai(k,g){tab=k;guidaApri=g||null;try{localStorage.setItem('tab-tab',k)}catch(_){}render();scrollTo(0,0);const b=document.querySelector(`#tabs [data-tab="${k}"]`);b&&b.scrollIntoView({inline:'center',block:'nearest'});if(g){const el=$('g-'+g);el&&setTimeout(()=>el.scrollIntoView(),50)}}
+function render(){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+tab));
+ if(curRete>=S.reti.length)curRete=0;({commessa:rCom,check:rCheck,rete:rRete,vent:rVent,trav:rTrav,term:rTerm,bil:rBil,tav:rTav,rapide:rRap,guida:rGuida,export:rExp})[tab]();hydrate()}
+const reteSel=()=>S.reti.length?`<label style="max-width:320px">Rete<select id="selRete">${S.reti.map((r,i)=>`<option value="${i}"${i===curRete?' selected':''}>${esc(r.nome)} (${esc(r.tipo)})</option>`).join('')}</select></label>`:'';
+
+function rCom(){const c='commessa.';$('t-commessa').innerHTML=`
+<div class="card"><h2>Dati della commessa</h2><div class="grid">
+${fld('Commessa',inp(c+'nome'))}${fld('Cliente / committente',inp(c+'cliente'))}${fld('Impianto',inp(c+'impianto'))}${fld('Indirizzo',inp(c+'indirizzo'))}${fld('Data',inp(c+'data'))}${fld('Direttore operazioni TAB',inp(c+'tecnico'))}${fld('Squadra',inp(c+'squadra'))}</div>
+<label style="margin-top:10px">Note<textarea data-b="${c}note" rows="3">${esc(S.commessa.note)}</textarea></label></div>
+<div class="card"><h2>Strumenti di misura</h2><p class="note">Con marca, matricola e data di taratura: vanno nell'export e nella relazione.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Strumento</th><th>Marca e modello</th><th>Matricola</th><th>Taratura</th><th></th></tr></thead><tbody>
+${S.commessa.strumenti.map((s,i)=>`<tr><td>${inp(`${c}strumenti.${i}.tipo`,{ph:'es. micromanometro'})}</td><td>${inp(`${c}strumenti.${i}.mod`)}</td><td>${inp(`${c}strumenti.${i}.mat`)}</td><td>${inp(`${c}strumenti.${i}.tar`,{ph:'gg/mm/aaaa'})}</td><td><button class="sm ghost" data-act="delStr" data-i="${i}">Togli</button></td></tr>`).join('')}
+</tbody></table></div><div class="row"><button class="sm" data-act="addStr">Aggiungi strumento</button></div></div>
+<div class="card"><h2>Come si lavora</h2><ol class="note" style="padding-left:20px;margin:0"><li>In ufficio: rete (anche da <code>rete.json</code> del calcolatore perdite di carico), tavole, archivio terminali.</li><li>In cantiere, anche senza rete: check list, ventilatore, traverse, terminali, foto sui punti delle tavole.</li><li>La scheda Bilanciamento dice cosa tarare e in che ordine; la Guida spiega come fare ogni misura.</li><li>A fine giornata: Export, un file .zip con dati, foto, tavole e tabelle Excel. Caricalo in chat a Claude per la relazione Word.</li></ol>
+<div class="row"><button class="ghost sm" data-act="esempio">Carica una commessa di esempio</button><button class="ghost sm" data-act="delCom">Elimina questa commessa</button></div></div>`}
+
+function rCheck(){let h='';CHECK.forEach(([tit,voci],gi)=>{h+=`<div class="card"><div class="hd"><h2>${esc(tit)}</h2>${gi===0?fotoBtn('check','cantiere','Foto'):''}</div><div class="scroll"><table class="stack"><thead><tr><th>Voce</th><th>Pronto</th><th>Note</th></tr></thead><tbody>`+
+ voci.map((v,vi)=>{const k=`check.${gi}_${vi}`;return `<tr><td>${esc(v)}</td><td class="w80" data-l="Pronto">${sel(k+'.s',[['','–'],['SI','Sì'],['NO','No'],['NA','n.a.']],{al:v})}</td><td data-l="Note">${inp(k+'.n',{al:'Note '+v})}</td></tr>`}).join('')+'</tbody></table></div></div>'});
+ $('t-check').innerHTML=h}
+
+function rRete(){const R=S.reti[curRete];let h=`<div class="card"><div class="hd"><h2>Reti</h2>${help('tronchi')}</div><div class="row">${reteSel()}<button class="sm" data-act="addRete">Nuova rete</button><button class="sm ghost" data-act="impRete">Importa rete.json</button>${R?`<button class="sm ghost" data-act="delRete">Elimina rete</button>`:''}</div>
+<p class="note">Il <code>rete.json</code> è quello del calcolatore Greenhaus delle perdite di carico: tratti, padri, innesti, terminali e portate passano così come sono.</p></div>`;
+ if(R){const p=`reti.${curRete}.`,M=modello(R);
+ h+=`<div class="card"><h2>${esc(R.nome)}</h2><div class="grid">${fld('Nome',inp(p+'nome'))}${fld('Tipo',sel(p+'tipo',[['Mandata','Mandata'],['Ripresa','Ripresa'],['Espulsione','Espulsione'],['Aria esterna','Aria esterna']]))}${fld('Perdite d\'aria a valle (%)',inp(p+'perd',{n:1,ph:'0'}))}${fld('Classe locali predefinita',sel(p+'cl',Object.entries(TOLL).map(([k,v])=>[k,v.nome])))}${fld('Ventilatore / UTA',sel(p+'uta',[['','–']].concat(S.vent.map(v=>[v.sig,v.sig]))))}</div>
+<p class="note">Le perdite servono al metodo della misura traversa: ogni condotto si tara alla portata di progetto aumentata delle perdite a valle.</p></div>
+<div class="card"><h2>Tratti</h2><p class="note">Un tratto per riga. «Diritto» prosegue il condotto del padre dopo uno stacco; la portata si scrive solo sui terminali. Locale e classe servono alle tolleranze di Tab. 6.1.</p>
+<datalist id="dlT">${R.tratti.map(t=>`<option value="${esc(t.nome)}">`).join('')}</datalist><datalist id="dlA">${S.archivio.map(a=>`<option value="${esc(a.cod)}">`).join('')}</datalist>
+<div class="scroll"><table class="stack"><thead><tr><th>Tratto</th><th>Padre</th><th>Innesto</th><th>Descrizione</th><th>Sezione mm</th><th class="n">q term. m³/h</th><th>Modello terminale</th><th>Locale</th><th>Classe</th><th></th></tr></thead><tbody>
+${R.tratti.map((t,i)=>{const q=`${p}tratti.${i}.`;return `<tr><td data-l="Tratto">${inp(q+'nome',{cls:'w80',al:'Tratto'})}</td><td data-l="Padre">${inp(q+'padre',{cls:'w80',list:'dlT',al:'Padre'})}</td><td data-l="Innesto">${sel(q+'inn',[['Derivazione','Deriv.'],['Diritto','Diritto']],{al:'Innesto'})}</td><td data-l="Descrizione">${inp(q+'des',{al:'Descrizione'})}</td><td data-l="Sezione">${inp(q+'sez',{cls:'w80',ph:'a×b / Ø',al:'Sezione'})}</td><td data-l="q terminale">${inp(q+'q',{n:1,cls:'w80',al:'Portata terminale'})}</td><td data-l="Modello">${inp(q+'mod',{list:'dlA',al:'Modello'})}</td><td data-l="Locale">${inp(q+'loc',{cls:'w80',al:'Locale'})}</td><td data-l="Classe">${sel(q+'cl',[['','(rete)'],['G','Gen.'],['I','Ind./comm.'],['S','Speciali']],{al:'Classe'})}</td><td><button class="sm ghost" data-act="delTr" data-i="${i}" aria-label="Togli tratto">Togli</button></td></tr>`}).join('')}
+</tbody></table></div><div class="row"><button class="sm" data-act="addTr">Aggiungi tratto</button></div></div>
+<div class="card"><h2>Struttura per il bilanciamento</h2>${M.err.length?`<p class="ko">${M.err.map(esc).join('<br>')}</p>`:''}<div class="tree">${albero(M)}</div></div>`}
+ $('t-rete').innerHTML=h}
+function albero(M){let h='';const go=r=>{h+=`<div style="padding-left:${Math.min(r.liv,8)*14}px"><b>${esc(r.id)}</b> <span class="lvl">${livNome(r)}${r.tratti.length>1?' · '+r.tratti.length+' tratti':''}</span> — ${f(r.qp)} m³/h${r.leaf&&r.terms[0]?.loc?' · '+esc(r.terms[0].loc):''}</div>`;r.figli.forEach(go)};M.radici.forEach(go);return h||'<p class="note">Nessun tratto.</p>'}
+
+function rVent(){let h=`<div class="card"><div class="hd"><h2>Ventilatori e UTA</h2>${help('ventilatore')}</div><p class="note">P = 1,73 · V · I · cos φ (6.1). Tolleranza sulla portata −5 / +10%. Correzioni con le leggi dei ventilatori.</p><div class="row"><button class="sm" data-act="addVent">Aggiungi ventilatore</button></div></div>`;
+ const tvOpts=[['','(portata inserita a mano)']].concat(S.trav.map(t=>[t.id,'Traversa '+(t.sig||'?')]));
+ S.vent.forEach((v,i)=>{const p=`vent.${i}.`,c=ventCalc(v);h+=`<div class="card"><div class="hd"><h2>${esc(v.sig||'Ventilatore')}</h2>${fotoBtn('vent',v.id,'Foto targa e misure')}</div>
+<h3>Dati</h3><div class="grid">${fld('Sigla',inp(p+'sig'))}${fld('Servizio',inp(p+'serv'))}${fld('Fabbricante e modello',inp(p+'mod'))}${fld('Portata progetto m³/h',inp(p+'qp',{n:1}))}${fld('Δps progetto Pa',inp(p+'psp',{n:1}))}${fld('Giri progetto',inp(p+'np',{n:1}))}${fld('Potenza targa motore kW',inp(p+'Pt',{n:1}))}${fld('Corrente targa A',inp(p+'In',{n:1}))}${fld('Protezione A',inp(p+'Ip',{n:1}))}</div>
+<h3>Misure</h3><div class="grid">${fld('V R-S',inp(p+'V.0',{n:1}))}${fld('V S-T',inp(p+'V.1',{n:1}))}${fld('V T-R',inp(p+'V.2',{n:1}))}${fld('I R (A)',inp(p+'I.0',{n:1}))}${fld('I S (A)',inp(p+'I.1',{n:1}))}${fld('I T (A)',inp(p+'I.2',{n:1}))}${fld('cos φ',inp(p+'cos',{n:1,ph:'es. 0,85'}))}${fld('Giri misurati',inp(p+'n',{n:1}))}${fld('ps aspirazione Pa',inp(p+'pa',{n:1}))}${fld('ps mandata Pa',inp(p+'pm',{n:1}))}${fld('Portata da',sel(p+'qtrav',tvOpts))}${v.qtrav?'':fld('Portata misurata m³/h',inp(p+'qm',{n:1}))}</div>
+<div class="kpis" style="margin-top:12px"><div class="kpi"><span>Portata (${esc(c.fonte)})</span><b class="big">${f(c.qm)}</b> m³/h</div><div class="kpi"><span>Scarto</span><b class="big ${c.esito===null?'':c.esito?'ok':'ko'}">${pc(c.sc)}</b></div><div class="kpi"><span>Potenza assorbita</span><b class="big">${f(c.P,2)}</b> kW</div><div class="kpi"><span>Δps ventilatore</span><b class="big">${f(c.dps)}</b> Pa</div></div>
+${c.Iover?`<p class="ko">Corrente media ${f(c.Im,1)} A oltre la targa (${f(num(v.In),1)} A): fermare il ventilatore e cercarne la causa.</p>`:''}
+${c.esito===false&&ok(c.n2)?`<h3>Correzione dei giri</h3><p>Per tornare a ${f(num(v.qp))} m³/h: <b>${f(c.n2)} giri/min</b> (da ${f(num(v.n))}). Δps circa ${f(c.dps2)} Pa, potenza assorbita circa <b>${f(c.P2,2)} kW</b>${num(v.Pt)>0?` contro ${f(num(v.Pt),2)} kW di targa`:''}.${num(v.Pt)>0&&c.P2>num(v.Pt)?' <span class="ko">Il motore non basta.</span>':''} Prima verifica ostruzioni e serrande.</p>`:''}
+<label>Note<textarea data-b="${p}note" rows="2">${esc(v.note||'')}</textarea></label><div class="row"><button class="sm ghost" data-act="delVent" data-i="${i}">Elimina ventilatore</button></div></div>`});
+ $('t-vent').innerHTML=h}
+
+function rTrav(){let h=`<div class="card"><div class="hd"><h2>Traverse con tubo di Pitot</h2><div class="row" style="margin:0">${help('trav-rett')}${help('pitot').replace('Come si fa','Il Pitot')}</div></div><p class="note">Punti secondo il cap. 1: rettangolari ad aree uguali, almeno 16 letture e passo ≤ 150 mm; circolari su due diametri (Tab. 1.1). v = √(2·pv/ρ); letture negative = 0 nella media. Dimensioni interne.</p><div class="row"><button class="sm" data-act="addTrav">Nuova traversa</button></div></div>`;
+ S.trav.forEach((tv,i)=>{const p=`trav.${i}.`,R=S.reti.find(r=>r.id===tv.rete),c=travCalc(tv),P=c.P,M=R?modello(R):null,rami=M?[...M.rami.values()].filter(r=>!r.leaf):[];
+  h+=`<div class="card"><div class="hd"><h2>${esc(tv.sig||'Traversa')}</h2>${fotoBtn('trav',tv.id)}</div><div class="grid">${fld('Sigla',inp(p+'sig'))}${fld('Rete',sel(p+'rete',[['','–']].concat(S.reti.map(r=>[r.id,r.nome]))))}${fld('Ramo misurato',sel(p+'ramo',[['','–']].concat(rami.map(r=>[r.id,r.id+' · '+livNome(r)+' · '+f(r.qp)+' m³/h']))))}${fld('Giro',inp(p+'giro',{n:1,ph:'1'}))}${fld('Forma',sel(p+'forma',[['R','Rettangolare'],['C','Circolare']]))}${tv.forma==='C'?fld('Ø interno mm',inp(p+'D',{n:1})):fld('Lato a (prese) mm',inp(p+'a',{n:1}))+fld('Lato b mm',inp(p+'b',{n:1}))}${fld('Densità aria kg/m³',inp(p+'rho',{n:1,ph:'1,2'}))}</div>`;
+  if(P){h+=P.w?`<p class="wa">${esc(P.w)}</p>`:'';
+   if(tv.forma==='C')h+=`<p class="note">${P.n} punti per diametro. Distanza dal bordo (mm): ${P.pos.map(x=>f(x)).join(' · ')}</p><div class="scroll"><table><thead><tr><th>pv Pa</th>${P.pos.map((x,j)=>`<th class="n">${j+1}</th>`).join('')}</tr></thead><tbody>${[0,1].map(r=>`<tr><th>${r?'B':'A'}</th>${P.pos.map((x,j)=>`<td>${inp(`${p}let.${r*P.n+j}`,{n:1,cls:'w60',al:`Diametro ${r?'B':'A'} punto ${j+1}`})}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+   else h+=`<p class="note">Griglia ${P.nx} × ${P.ny} = ${P.nx*P.ny} punti. Colonne: fori lungo a; righe: profondità della sonda (mm dal bordo).</p><div class="scroll"><table><thead><tr><th>pv Pa</th>${P.px.map(x=>`<th class="n">${f(x)}</th>`).join('')}</tr></thead><tbody>${P.py.map((y,r)=>`<tr><th class="n">${f(y)}</th>${P.px.map((x,j)=>`<td>${inp(`${p}let.${r*P.nx+j}`,{n:1,cls:'w60',al:`Riga ${r+1} colonna ${j+1}`})}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+   const rr=M&&tv.ramo?M.rami.get(tv.ramo):null,tgt=rr?rr.qp*(1+(num(R.perd)||0)/100):NaN,sc=c.q/tgt-1;
+   h+=`<div class="kpis" style="margin-top:10px"><div class="kpi"><span>Letture</span><b class="big">${c.n}/${c.tot}</b>${c.neg?` <span class="wa">${c.neg} negative</span>`:''}</div><div class="kpi"><span>Velocità media</span><b class="big">${f(c.v,2)}</b> m/s</div><div class="kpi"><span>Portata${ok(c.q)?'':' (parziale)'}</span><b class="big">${f(ok(c.q)?c.q:c.qp)}</b> m³/h</div>${ok(tgt)?`<div class="kpi"><span>Obiettivo ${esc(rr.id)}: ${f(tgt)} m³/h</span><b class="big ${Math.abs(sc)<=.05?'ok':'ko'}">${pc(sc)}</b></div>`:''}</div>`}
+  h+=`<div class="row"><button class="sm ghost" data-act="dupTrav" data-i="${i}">Nuovo giro sullo stesso ramo</button><button class="sm ghost" data-act="delTrav" data-i="${i}">Elimina</button></div></div>`});
+ $('t-trav').innerHTML=h}
+
+function rTerm(){const R=S.reti[curRete];let h=`<div class="card"><div class="hd"><h2>Portate ai terminali</h2><div class="row" style="margin:0">${help('balometro').replace('Come si fa','Balometro')}${help('anemometro').replace('Come si fa','Anemometro')}${help('tolleranze').replace('Come si fa','Tolleranze')}</div></div><div class="row">${reteSel()}</div>
+<p class="note">Una colonna per giro di misura. Balometro e «portata nota» in m³/h; gli altri metodi in m/s (velocità media). Griglie e bocche con (6.15) e (6.16). Tolleranze di Tab. 6.1.</p></div>`;
+ if(!R){$('t-term').innerHTML=h+'<div class="card"><p>Prima crea o importa una rete.</p></div>';return}
+ const p=`reti.${curRete}.`,M=modello(R),ng=R.ngiri||3,T=R.tratti.map((t,i)=>[t,i]).filter(([t])=>num(t.q)>0);
+ h+=`<div class="card"><div class="row"><b>${T.length} terminali</b><button class="sm ghost" data-act="addGiro">Aggiungi giro</button>${ng>1?`<button class="sm ghost" data-act="delGiro">Togli ultimo giro</button>`:''}</div><div class="scroll"><table class="stack"><thead><tr><th>Terminale</th><th>Locale</th><th class="n">Progetto m³/h</th><th>Metodo</th><th>Parametri</th>${[...Array(ng)].map((_,g)=>`<th>Giro ${g+1}</th>`).join('')}<th class="n">Finale m³/h</th><th class="n">Scarto</th><th>Tol.</th><th></th></tr></thead><tbody>`;
+ T.forEach(([t,i])=>{const q=`${p}tratti.${i}.`,m=t.mis||{},met=m.met||'bal',L=lastQ(t),sc=L.q/num(t.q)-1,[lo,hi,nl]=tollTerm(R,t),es=esitoTerm(R,t),ramo=M.rOf.get(t.nome);
+  const par=met==='ak'?inp(q+'mis.Ak',{n:1,cls:'w80',ph:arch(t.mod)?.Ak?'Ak '+arch(t.mod).Ak:'Ak m²',al:'Ak'})+inp(q+'mis.K',{n:1,cls:'w60',ph:'K 1',al:'Fattore K'}):(met==='gr'||met==='gm')?inp(q+'mis.St',{n:1,cls:'w80',ph:'St m²',al:'St'})+inp(q+'mis.Sn',{n:1,cls:'w80',ph:'Sn m²',al:'Sn'})+inp(q+'mis.lm',{n:1,cls:'w60',ph:'lato mm',al:'Lato minore'}):'';
+  h+=`<tr><td data-l="Terminale"><b>${esc(t.nome)}</b> <span class="lvl">${esc(t.mod||'')}${ramo&&ramo.padre?' · da '+esc(ramo.padre.id):''}</span></td><td data-l="Locale">${esc(t.loc||'')}</td><td class="n" data-l="Progetto">${f(num(t.q))} m³/h</td><td data-l="Metodo">${sel(q+'mis.met',Object.entries(METODI),{al:'Metodo'})}</td><td data-l="Parametri">${par}</td>`+
+  [...Array(ng)].map((_,g)=>{const r=qTerm(t,g);return `<td data-l="Giro ${g+1}">${inp(`${q}mis.let.${g}`,{n:1,cls:'w80',al:`${t.nome} giro ${g+1}`})}${met!=='bal'&&met!=='man'&&ok(r.q)?`<div class="lvl">${f(r.q)} m³/h</div>`:''}${r.w?`<div class="lvl wa">${esc(r.w)}</div>`:''}</td>`}).join('')+
+  `<td class="n" data-l="Finale"><b>${f(L.q)}</b></td><td class="n ${es===null?'':es?'ok':'ko'}" data-l="Scarto">${pc(sc)}</td><td class="lvl" data-l="Tolleranza">${lo}/+${hi}% · ${nl>=3?'3+':nl} nel locale</td><td>${fotoBtn('term',R.id+'|'+t.nome)}</td></tr>`});
+ h+=`</tbody></table></div></div>`;
+ h+=`<div class="card"><h2>Archivio terminali</h2><p class="note">Area effettiva Ak dai cataloghi (Officine Volta e altri), usata dal metodo «Anemometro × Ak» quando il terminale ha quel modello. Indica sempre la fonte.</p><div class="scroll"><table class="stack"><thead><tr><th>Codice</th><th>Produttore</th><th>Tipo</th><th>Ak m²</th><th>Fonte</th><th></th></tr></thead><tbody>${S.archivio.map((a,i)=>`<tr><td data-l="Codice">${inp(`archivio.${i}.cod`)}</td><td data-l="Produttore">${inp(`archivio.${i}.prod`)}</td><td data-l="Tipo">${inp(`archivio.${i}.tipo`)}</td><td data-l="Ak m²">${inp(`archivio.${i}.Ak`,{n:1,cls:'w80'})}</td><td data-l="Fonte">${inp(`archivio.${i}.fonte`)}</td><td><button class="sm ghost" data-act="delArc" data-i="${i}">Togli</button></td></tr>`).join('')}</tbody></table></div><div class="row"><button class="sm" data-act="addArc">Aggiungi modello</button></div></div>`;
+ $('t-term').innerHTML=h}
+
+function rBil(){const R=S.reti[curRete];let h=`<div class="card"><div class="hd"><h2>Bilanciamento</h2>${help(R&&R.met==='trav'?'traversa':'proporzionale')}</div><div class="row">${reteSel()}${R?`<label style="max-width:300px">Metodo${sel(`reti.${curRete}.met`,[['prop','Proporzionale (del rapporto)'],['trav','Misura traversa']])}</label>`:''}</div></div>`;
+ if(!R){$('t-bil').innerHTML=h+'<div class="card"><p>Prima crea o importa una rete.</p></div>';return}
+ const M=modello(R);if(M.err.length)h+=`<div class="card"><p class="ko">Struttura della rete da sistemare: ${M.err.map(esc).join('; ')}</p></div>`;
+ const root=M.radici.length===1?M.unitaDi(M.radici[0]):null,vt=S.vent.find(v=>R.uta&&v.sig===R.uta);
+ h+=R.met==='trav'?bilTrav(R,M):bilProp(R,M);
+ if(root&&ok(root.qm)){const Rt=root.qm/root.qp;h+=`<div class="card"><h2>Portata totale</h2><div class="kpis"><div class="kpi"><span>Progetto</span><b class="big">${f(root.qp)}</b> m³/h</div><div class="kpi"><span>Misurata (${esc(root.fonte)})</span><b class="big">${f(root.qm)}</b> m³/h</div><div class="kpi"><span>Rapporto</span><b class="big ${Rt>=.95&&Rt<=1.1?'ok':'ko'}">${f(Rt,3)}</b></div></div>
+<p>${Rt>=.95&&Rt<=1.1?'Portata totale entro −5 / +10%.':`Con la rete bilanciata in proporzione basta agire sul ventilatore: ${vt&&num(vt.n)>0?`da ${f(num(vt.n))} a circa <b>${f(num(vt.n)/Rt)} giri/min</b> (${esc(vt.sig)}); controlla potenza e corrente nella scheda Ventilatori.`:`giri × ${f(1/Rt,3)} (collega il ventilatore alla rete nella scheda Rete per avere i giri).`} Poi rimisura.`}</p></div>`}
+ $('t-bil').innerHTML=h}
+function bilProp(R,M){let h='';
+ const gruppi=[...M.rami.values()].filter(r=>!r.leaf).sort((a,b)=>b.liv-a.liv||a.id.localeCompare(b.id,'it',{numeric:true}));
+ if(!gruppi.length)return '<div class="card"><p>Nessun gruppo da bilanciare.</p></div>';
+ for(const r of gruppi){const mem=M.membri(r),ord=mem.slice().sort((a,b)=>(ok(a.q1/a.qp)?a.q1/a.qp:9)-(ok(b.q1/b.qp)?b.q1/b.qp:9));
+  const refId=R.ref[r.id]&&mem.some(m=>m.id===R.ref[r.id])?R.ref[r.id]:ord[0]?.id,i0=ord.findIndex(m=>m.id===refId);if(i0>0)ord.unshift(ord.splice(i0,1)[0]);
+  let tutte=true,okg=true,prev=null,rows='';
+  ord.forEach((m,k)=>{const Rm=m.qm/m.qp;let az='',cl='';
+   if(!ok(Rm)){tutte=false;az='Misura mancante';cl='wa'}
+   else if(k===0){az='Riferimento: serranda tutta aperta, non toccarla';cl='ok'}
+   else if(ok(prev)){const lo=.95*prev,hi=1.1*prev;if(Rm<lo){okg=false;cl='ko';az=`Aprire fino a ${f(lo*m.qp)}–${f(hi*m.qp)} m³/h. Se è già tutta aperta: ostruzioni, o diventa il nuovo riferimento`}else if(Rm>hi){okg=false;cl='ko';az=`Chiudere fino a ${f(lo*m.qp)}–${f(hi*m.qp)} m³/h (obiettivo ${f(prev*m.qp)})`}else{az='Entro banda';cl='ok'}}
+   rows+=`<tr><td data-l="Ordine">${k+1}</td><td data-l="Membro"><b>${esc(m.nome)}</b> <span class="lvl">${esc(m.tipo)}${m.t?.loc?' · '+esc(m.t.loc):''}</span></td><td class="n" data-l="Progetto">${f(m.qp)}</td><td class="n" data-l="Ultima misura">${f(m.qm)} <span class="lvl">${esc(m.fonte)}</span></td><td class="n" data-l="R"><b>${f(Rm,3)}</b></td><td class="n" data-l="Banda R">${k&&ok(prev)?f(.95*prev,3)+'–'+f(1.1*prev,3):'–'}</td><td class="${cl}" data-l="Cosa fare">${az}</td><td>${k?`<button class="sm ghost" data-act="setRef" data-g="${esc(r.id)}" data-m="${esc(m.id)}">Rif.</button>`:''}</td></tr>`;
+   if(ok(Rm))prev=Rm});
+  const u=M.unitaDi(r),Rg=u.qm/u.qp;
+  h+=`<div class="card"><div class="hd"><h2>${esc(r.id)} <span class="lvl">${livNome(r)} · ${ord.length} membri · ${f(r.qp)} m³/h</span></h2><span class="pill ${!tutte?'wa':okg?'ok':'ko'}">${!tutte?'Misure da completare':okg?'Bilanciato, R ≈ '+f(Rg,2):'Da tarare'}</span></div>
+<div class="scroll"><table class="stack"><thead><tr><th>Ord.</th><th>Membro</th><th class="n">Progetto m³/h</th><th class="n">Ultima misura</th><th class="n">R</th><th class="n">Banda R</th><th>Cosa fare</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+<p class="note">Ordine dal rapporto più basso al primo giro (il più sfavorito). «Rif.» sceglie un altro riferimento.</p></div>`}
+ return h}
+function bilTrav(R,M){const pr=(num(R.perd)||0)/100,rami=[...M.rami.values()].filter(r=>!r.leaf&&r.liv>0).sort((a,b)=>a.liv-b.liv||b.qp-a.qp);
+ let h=`<div class="card"><h2>Sequenza di taratura dei condotti</h2><p class="note">Obiettivo = progetto${pr?` + ${f(pr*100,1)}% di perdite`:''}; tolleranza ±5%. Blocca e segna ogni serranda tarata.</p><div class="scroll"><table class="stack"><thead><tr><th>Ord.</th><th>Ramo</th><th>Livello</th><th class="n">Progetto</th><th class="n">Obiettivo</th><th class="n">Misurata</th><th class="n">Scarto</th><th>Esito</th></tr></thead><tbody>`+
+ rami.map((r,k)=>{const tr=travDi(R,r.id),tg=r.qp*(1+pr),sc=tr.q/tg-1,es=ok(sc)?Math.abs(sc)<=.05:null;return `<tr><td data-l="Ordine">${k+1}</td><td data-l="Ramo"><b>${esc(r.id)}</b>${r.padre?` <span class="lvl">da ${esc(r.padre.id)}</span>`:''}</td><td data-l="Livello">${livNome(r)}</td><td class="n" data-l="Progetto">${f(r.qp)}</td><td class="n" data-l="Obiettivo">${f(tg)}</td><td class="n" data-l="Misurata">${f(tr.q)}${tr.sig?` <span class="lvl">${esc(tr.sig)}</span>`:''}</td><td class="n" data-l="Scarto">${pc(sc)}</td><td class="${es===null?'wa':es?'ok':'ko'}" data-l="Esito">${es===null?'Traversa da fare':es?'Entro ±5%':sc>0?'Chiudere la serranda':'Aprire / verificare ostruzioni'}</td></tr>`}).join('')+`</tbody></table></div></div>`;
+ const T=R.tratti.filter(t=>num(t.q)>0),fuori=T.filter(t=>esitoTerm(R,t)===false);
+ h+=`<div class="card"><h2>Terminali</h2><p>${T.filter(t=>ok(lastQ(t).q)).length} di ${T.length} misurati; <b class="${fuori.length?'ko':'ok'}">${fuori.length} fuori tolleranza</b>${fuori.length?': '+fuori.map(t=>esc(t.nome)).join(', '):''}.</p></div>`;
+ return h}
+
+/* ============ tavole e foto ============ */
+const pinNum=p=>S.pin.filter(q=>q.tav===p.tav).indexOf(p)+1;
+function pinClasse(p){if(p.tipo==='term'&&p.ref){const[rid,n]=p.ref.split('|'),R=S.reti.find(q=>q.id===rid),t=R&&R.tratti.find(x=>x.nome===n);if(!t)return 'na';const e=esitoTerm(R,t);return e===null?'na':e?'ok':'ko'}return p.tipo==='nota'?'nota':''}
+function rTav(){if(curTav&&!S.tav.some(t=>t.id===curTav))curTav=null;if(!curTav&&S.tav.length)curTav=S.tav[0].id;const T=S.tav.find(t=>t.id===curTav);
+ let h=`<div class="card"><div class="hd"><h2>Tavole</h2>${help('foto')}</div><div class="row">${S.tav.length?`<label style="max-width:340px">Tavola<select id="selTav">${S.tav.map(t=>`<option value="${esc(t.id)}"${t.id===curTav?' selected':''}>${esc(t.nome)}</option>`).join('')}</select></label>`:''}<button class="sm" data-act="impTav">Carica tavola (PDF o immagine)</button></div><p id="tavMsg" class="note">Ogni pagina di un PDF diventa una tavola. Meglio caricarle in ufficio.</p></div>`;
+ if(T){const i=S.tav.indexOf(T),pins=S.pin.filter(p=>p.tav===T.id);
+  h+=`<div class="card"><div class="row">${fld('Nome tavola',inp(`tav.${i}.nome`))}</div><div class="row"><button class="sm${tavMode==='add'?'':' ghost'}" data-act="tavAdd">${tavMode==='add'?'Tocca la pianta…':'Aggiungi punto'}</button><button class="sm ghost" data-act="zoom" data-z="1.5">Zoom +</button><button class="sm ghost" data-act="zoom" data-z="0.667">Zoom −</button><button class="sm ghost" data-act="tavDel">Elimina tavola</button></div>
+${tavMode.startsWith('move:')?'<p class="wa">Tocca la nuova posizione del punto.</p>':''}
+<div class="tavwrap${tavMode!=='vedi'?' add':''}" id="tavW"><div class="tavin" style="width:${zoom*100}%"><img data-blob="${esc(T.id)}" alt="${esc(T.nome)}" id="tavImg">${pins.map((p,k)=>`<div class="pin ${pinClasse(p)}" style="left:${p.x*100}%;top:${p.y*100}%" data-pin="${esc(p.id)}">${k+1}${S.foto.some(x=>x.pin===p.id)?'•':''}</div>`).join('')}</div></div>
+<p class="note">Verde e rosso: terminali entro o fuori tolleranza; grigio: non misurati; blu: foto e traverse; arancio: note. Il pallino dopo il numero indica che ci sono foto.</p>
+${pins.length?`<div class="scroll"><table class="stack"><thead><tr><th>N.</th><th>Tipo</th><th>Elemento</th><th>Nota</th><th>Foto</th></tr></thead><tbody>${pins.map((p,k)=>`<tr><td data-l="N.">${k+1}</td><td data-l="Tipo">${esc(PINTIPI[p.tipo]||p.tipo)}</td><td data-l="Elemento">${esc(p.ref?refNome(p.tipo,p.ref):'')}</td><td data-l="Nota">${esc(p.nota||'')}</td><td><button class="sm ghost" data-act="pinApri" data-id="${esc(p.id)}">Apri (${S.foto.filter(x=>x.pin===p.id).length})</button></td></tr>`).join('')}</tbody></table></div>`:''}</div>`}
+ h+=`<div class="card"><div class="hd"><h2>Tutte le foto (${S.foto.length})</h2><div class="row" style="margin:0"><button class="sm" data-act="scatta" data-k="libera" data-r="">Scatta foto libera</button><button class="sm ghost" data-act="galleria" data-k="libera" data-r="">Dalla galleria</button></div></div>${thumbs(S.foto.slice().reverse())}</div>`;
+ $('t-tav').innerHTML=h;
+ const W=$('tavW');if(W)W.addEventListener('click',tavClick)}
+const PINTIPI={foto:'Foto',term:'Terminale',trav:'Traversa',vent:'Ventilatore',nota:'Nota'};
+function tavClick(e){const pe=e.target.closest('.pin');if(pe&&tavMode==='vedi'){dlgPin(pe.dataset.pin);return}
+ if(tavMode==='vedi')return;const im=$('tavImg'),r=im.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;if(x<0||x>1||y<0||y>1)return;
+ if(tavMode.startsWith('move:')){const p=S.pin.find(q=>q.id===tavMode.slice(5));if(p){p.x=x;p.y=y}tavMode='vedi';save();render();return}
+ const p={id:uid(),tav:curTav,x,y,tipo:'foto',ref:'',nota:''};S.pin.push(p);tavMode='vedi';save();render();dlgPin(p.id)}
+function refOpts(tipo){if(tipo==='term'){const o=[['','–']];S.reti.forEach(R=>R.tratti.filter(t=>num(t.q)>0).forEach(t=>o.push([R.id+'|'+t.nome,t.nome+(t.loc?' · '+t.loc:'')+' ('+R.nome+')'])));return o}
+ if(tipo==='trav')return [['','–']].concat(S.trav.map(t=>[t.id,t.sig]));if(tipo==='vent')return [['','–']].concat(S.vent.map(v=>[v.id,v.sig]));return null}
+function dlgPin(id){const draw=()=>{const p=S.pin.find(q=>q.id===id);if(!p){chiudi();return}const i=S.pin.indexOf(p),ro=refOpts(p.tipo);
+ dialogo(`<div class="hd"><h2>Punto ${pinNum(p)}</h2><button class="sm ghost" data-act="chiudi">Chiudi</button></div><div class="grid">${fld('Tipo',sel(`pin.${i}.tipo`,Object.entries(PINTIPI)))}${ro?fld('Elemento',sel(`pin.${i}.ref`,ro)):''}</div>${fld('Nota',`<textarea data-b="pin.${i}.nota" rows="2">${esc(p.nota||'')}</textarea>`)}
+<div class="row"><button data-act="scatta" data-pin="${esc(p.id)}" data-k="${esc(p.tipo)}" data-r="${esc(p.ref||'')}">Scatta foto</button><button class="ghost" data-act="galleria" data-pin="${esc(p.id)}" data-k="${esc(p.tipo)}" data-r="${esc(p.ref||'')}">Dalla galleria</button></div>${thumbs(S.foto.filter(x=>x.pin===p.id))}
+<div class="row"><button class="sm ghost" data-act="pinMove" data-id="${esc(p.id)}">Sposta</button><button class="sm ghost" data-act="pinDel" data-id="${esc(p.id)}">Elimina punto</button></div>`,draw)};draw()}
+async function importaTavola(file){const msg=t=>{const m=$('tavMsg');if(m)m.textContent=t};
+ try{if(/pdf$/i.test(file.type)||/\.pdf$/i.test(file.name)){pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+   for(let pg=1;pg<=doc.numPages;pg++){msg(`Pagina ${pg} di ${doc.numPages}…`);const page=await doc.getPage(pg),v0=page.getViewport({scale:1}),k=Math.min(3000/Math.max(v0.width,v0.height),Math.sqrt(9e6/(v0.width*v0.height))),vp=page.getViewport({scale:k}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);await page.render({canvasContext:cx,viewport:vp}).promise;
+    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85)),id=uid();await DB.putBlob(id,b);S.tav.push({id,nome:file.name.replace(/\.pdf$/i,'')+(doc.numPages>1?' p.'+pg:''),w:c.width,h:c.height});curTav=curTav||id}}
+  else{const r=await riduci(file,3000,.88),id=uid();await DB.putBlob(id,r.blob);S.tav.push({id,nome:file.name.replace(/\.[^.]+$/,''),w:r.w,h:r.h});curTav=id}
+  save();render()}catch(e){msg('Tavola non caricata: '+e.message)}}
+
+/* ============ calcoli rapidi e guida ============ */
+function rRap(){const p='rapide.',r=S.rapide||{};
+ const Va=num(r.Vn)*Math.sqrt(num(r.dPa)/num(r.dPn)),ae=(num(r.Tr)-num(r.Tm))/(num(r.Tr)-num(r.To))*100,Tmt=num(r.AEt)/100*num(r.To)+(1-num(r.AEt)/100)*num(r.Tr),k=num(r.q2)/num(r.q1),z=num(r.z)||0,rho=(101325*Math.pow(1-2.25577e-5*z,5.25588))/(287.05*(num(r.T)+273.15));
+ $('t-rapide').innerHTML=`<div class="card"><h2>Portata da Δp di un componente</h2><p class="note">Va = Vn · √(ΔPa / ΔPn), per esempio con la batteria fredda di cui si conosce il Δp di progetto.</p><div class="grid">${fld('Portata progetto Vn m³/h',inp(p+'Vn',{n:1}))}${fld('Δp progetto Pa',inp(p+'dPn',{n:1}))}${fld('Δp misurato Pa',inp(p+'dPa',{n:1}))}</div><p>Portata effettiva: <b class="big">${f(Va)}</b> m³/h</p></div>
+<div class="card"><h2>Aria esterna con le temperature (6.13)</h2><p class="note">Con almeno 7–10 °C fra esterna e ricircolo, batterie escluse. %AE = (Tr − Tm)/(Tr − To) · 100.</p><div class="grid">${fld('Esterna To °C',inp(p+'To',{n:1}))}${fld('Ricircolo Tr °C',inp(p+'Tr',{n:1}))}${fld('Miscela Tm °C',inp(p+'Tm',{n:1}))}${fld('%AE voluta',inp(p+'AEt',{n:1}))}</div><p>Aria esterna <b class="big">${f(ae,1)}</b> % · miscela per la %AE voluta: <b>${f(Tmt,1)} °C</b></p></div>
+<div class="card"><h2>Leggi dei ventilatori</h2><div class="grid">${fld('Portata attuale m³/h',inp(p+'q1',{n:1}))}${fld('Portata voluta m³/h',inp(p+'q2',{n:1}))}${fld('Giri attuali',inp(p+'n1',{n:1}))}${fld('Δp attuale Pa',inp(p+'p1',{n:1}))}${fld('Potenza attuale kW',inp(p+'P1',{n:1}))}</div><p>Giri <b>${f(num(r.n1)*k)}</b> · Δp <b>${f(num(r.p1)*k*k)} Pa</b> · potenza <b>${f(num(r.P1)*k**3,2)} kW</b></p></div>
+<div class="card"><h2>Densità dell'aria</h2><div class="grid">${fld('Temperatura °C',inp(p+'T',{n:1}))}${fld('Altitudine m',inp(p+'z',{n:1,ph:'0'}))}</div><p>ρ = <b>${f(rho,3)}</b> kg/m³, da usare nelle traverse.</p></div>`}
+function rGuida(){$('t-guida').innerHTML=`<div class="card"><h2>Guida alle misure</h2><p class="note">Riassunto delle indicazioni del volume AiCARR, capp. 1, 6 e 7, con schemi disegnati per questa app.</p><div class="gidx">${GUIDA.map(g=>`<button class="sm ghost" data-act="gvai" data-g="${g.id}">${esc(g.tit)}</button>`).join('')}</div></div>`+
+ GUIDA.map(g=>`<div class="card" id="g-${g.id}"><h2>${esc(g.tit)}</h2>${g.fig}${g.txt}</div>`).join('')}
+
+/* ============ export / import ============ */
+function stats(){let nT=0,nM=0,nF=0;S.reti.forEach(R=>R.tratti.forEach(t=>{if(num(t.q)>0){nT++;if(ok(lastQ(t).q)){nM++;if(esitoTerm(R,t)===false)nF++}}}));let ck=0,cn=0;Object.values(S.check).forEach(v=>{if(v&&v.s){ck++;if(v.s==='NO')cn++}});return {nT,nM,nF,ck,cn,tot:CHECK.reduce((s,g)=>s+g[1].length,0)}}
+async function rExp(){const s=stats();let sp='';try{const e=await navigator.storage.estimate();sp=`Spazio usato dall'app sul telefono: ${f(e.usage/1048576,1)} MB.`}catch(_){}
+ $('t-export').innerHTML=`<div class="card"><h2>Stato della commessa</h2><div class="kpis"><div class="kpi"><span>Terminali misurati</span><b class="big">${s.nM}/${s.nT}</b></div><div class="kpi"><span>Fuori tolleranza</span><b class="big ${s.nF?'ko':'ok'}">${s.nF}</b></div><div class="kpi"><span>Check list</span><b class="big">${s.ck}/${s.tot}</b>${s.cn?` <span class="ko">${s.cn} «No»</span>`:''}</div><div class="kpi"><span>Foto · tavole</span><b class="big">${S.foto.length} · ${S.tav.length}</b></div></div><p class="note">Ultimo export: ${esc(dataOra(S.exp))}. ${sp}</p></div>
+<div class="card"><h2>Esporta</h2><p>Il <b>pacchetto .zip</b> contiene tutto: dati della commessa, tabelle Excel, foto numerate e tavole con i punti disegnati. Serve come archivio, per passare la commessa a un altro telefono e per la relazione: caricalo in chat a Claude e chiedi la relazione di bilanciamento.</p>
+<div class="row"><button data-act="zip">Pacchetto completo (.zip)</button><button class="ghost" data-act="xls">Solo tabelle Excel</button><button class="ghost" data-act="impZip">Importa pacchetto o JSON</button></div><p id="expMsg" class="note"></p></div>
+<div class="card"><h2>Informazioni</h2><p class="note">TAB aria Greenhaus, versione ${VERSIONE}. Funziona senza rete: i dati restano su questo telefono finché non esporti. Calcoli secondo il volume AiCARR «Misure, bilanciamento e collaudo dei circuiti aria e acqua», capp. 1, 6 e 7.</p></div>`}
+function wbBuild(){const X=XLSX,wb=X.utils.book_new(),add=(n,aoa,w)=>{const ws=X.utils.aoa_to_sheet(aoa);if(w)ws['!cols']=w.map(x=>({wch:x}));X.utils.book_append_sheet(wb,ws,n)},r1=x=>ok(x)?Math.round(x*10)/10:'',r3=x=>ok(x)?Math.round(x*1000)/1000:'',ls=x=>ok(x)?Math.round(x/3.6*10)/10:'';
+ const c=S.commessa;add('Commessa',[['Commessa',c.nome],['Cliente',c.cliente],['Impianto',c.impianto],['Indirizzo',c.indirizzo],['Data',c.data],['Direttore operazioni TAB',c.tecnico],['Squadra',c.squadra],['Note',c.note],[],['Strumento','Marca e modello','Matricola','Taratura'],...c.strumenti.map(s=>[s.tipo,s.mod,s.mat,s.tar])],[26,40,18,14]);
+ const ck=[['Sezione','Voce','Pronto','Note']];CHECK.forEach(([t,v],gi)=>v.forEach((x,vi)=>{const e=S.check[gi+'_'+vi]||{};ck.push([t,x,e.s||'',e.n||''])}));add('Check list',ck,[34,60,8,40]);
+ const ve=[['Sigla','Servizio','Modello','q progetto m³/h','q misurata m³/h','Fonte','Scarto %','Esito (−5/+10)','Δps progetto Pa','Δps misurata Pa','Giri progetto','Giri misurati','V medio','I media A','I targa A','cos φ','P assorbita kW','P targa kW','Giri corretti','P corretta kW','Note']];
+ S.vent.forEach(v=>{const k=ventCalc(v);ve.push([v.sig,v.serv,v.mod,r1(num(v.qp)),r1(k.qm),k.fonte,r1(k.sc*100),k.esito===null?'':k.esito?'OK':'Fuori',r1(num(v.psp)),r1(k.dps),r1(num(v.np)),r1(num(v.n)),r1(k.Vm),r1(k.Im),r1(num(v.In)),num(v.cos)||'',r3(k.P),r3(num(v.Pt)),k.esito===false?r1(k.n2):'',k.esito===false?r3(k.P2):'',v.note||''])});add('Ventilatori',ve,[10,16,22,12,12,16,9,12,12,12,10,10,8,8,8,6,10,9,10,10,30]);
+ const tv=[['Sigla','Rete','Ramo','Giro','Forma','Dimensioni mm','Area m²','ρ','Punti','Letture','v media m/s','Portata m³/h','Portata L/s','Letture pv Pa']];
+ S.trav.forEach(t=>{const k=travCalc(t),R=S.reti.find(r=>r.id===t.rete);tv.push([t.sig,R?R.nome:'',t.ramo||'',t.giro||'',t.forma==='C'?'Circolare':'Rettangolare',t.forma==='C'?'Ø'+(t.D||''):(t.a||'')+'×'+(t.b||''),k.P?r3(k.P.A):'',num(t.rho)||1.2,k.tot||'',k.n||'',r3(k.v),r1(k.q),ls(k.q),(t.let||[]).join(' ')])});add('Traverse',tv,[10,14,10,6,12,12,8,6,6,7,10,12,10,60]);
+ const ra=[['Rete','Ramo','Livello','Padre','q progetto m³/h','q progetto L/s','Obiettivo con perdite m³/h','q misurata m³/h','Fonte','Scarto su obiettivo %','Esito ±5%']],te=[['Rete','Terminale','Gruppo','Locale','Classe','N. nel locale','Modello','Metodo','Ak / St m²','q progetto m³/h','q progetto L/s']];
+ const ng=Math.max(1,...S.reti.map(r=>r.ngiri||3));for(let g=0;g<ng;g++)te[0].push('Giro '+(g+1)+' m³/h');te[0].push('Finale m³/h','Finale L/s','Scarto %','Tolleranza %','Esito','Avvisi','Foto');
+ S.reti.forEach(R=>{const M=modello(R),pr=(num(R.perd)||0)/100;[...M.rami.values()].filter(r=>!r.leaf).sort((a,b)=>a.liv-b.liv||b.qp-a.qp).forEach(r=>{const u=M.unitaDi(r),tg=r.qp*(1+pr),sc=u.qm/tg-1;ra.push([R.nome,r.id,livNome(r),r.padre?r.padre.id:'',r1(r.qp),ls(r.qp),r1(tg),r1(u.qm),u.fonte,r1(sc*100),ok(sc)?(Math.abs(sc)<=.05?'OK':'Fuori'):''])});
+  R.tratti.filter(t=>num(t.q)>0).forEach(t=>{const m=t.mis||{},L=lastQ(t),[lo,hi,nl]=tollTerm(R,t),sc=(L.q/num(t.q)-1)*100,rr=M.rOf.get(t.nome),row=[R.nome,t.nome,rr&&rr.padre&&rr.leaf?rr.padre.id:rr?rr.id:'',t.loc||'',TOLL[t.cl||R.cl||'G'].nome,nl,t.mod||'',METODI[m.met||'bal'],m.met==='ak'?(num(m.Ak)||num(arch(t.mod)?.Ak)||''):m.St||'',r1(num(t.q)),ls(num(t.q))],w=new Set();
+   for(let g=0;g<ng;g++){const k=qTerm(t,g);row.push(r1(k.q));if(k.w)w.add(k.w)}
+   row.push(r1(L.q),ls(L.q),r1(sc),lo+' / +'+hi,ok(sc)?(sc>=lo&&sc<=hi?'OK':'Fuori'):'',[...w].join('; '),fotoNumeri('term',R.id+'|'+t.nome));te.push(row)})});
+ add('Rami',ra,[14,12,16,12,12,10,14,12,18,12,8]);add('Terminali',te,[14,12,12,14,22,8,18,22,10,10,9].concat(Array(ng).fill(10),[10,9,8,11,7,30,14]));
+ const fo=[['N.','File','Collegata a','Tavola','Punto','Nota','Data']];fotoElenco().forEach(x=>{const p=x.f.pin&&S.pin.find(q=>q.id===x.f.pin),t=p&&S.tav.find(q=>q.id===p.tav);fo.push([x.n,x.file,linkNome(x.f),t?t.nome:'',p?pinNum(p):'',x.f.nota||'',dataOra(x.f.ts)])});add('Foto',fo,[5,34,40,20,6,40,14]);
+ return X.write(wb,{bookType:'xlsx',type:'array'})}
+function fotoElenco(){return S.foto.map((x,i)=>({f:x,n:i+1,file:'foto/F'+String(i+1).padStart(3,'0')+'_'+pulisci(linkNome(x)).slice(0,40)+'.jpg'}))}
+function fotoNumeri(k,r){return fotoElenco().filter(x=>x.f.k===k&&x.f.r===r).map(x=>'F'+String(x.n).padStart(3,'0')).join(', ')}
+const pulisci=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9 ._-]+/g,' ').trim().replace(/\s+/g,'_');
+const nomeFile=e=>pulisci(S.commessa.nome||'commessa')+'_TAB_aria_'+today()+'.'+e;
+async function tavolaConPunti(T){const b=await DB.getBlob(T.id);if(!b)return null;const bmp=await createImageBitmap(b),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.drawImage(bmp,0,0);
+ const r=Math.max(14,Math.round(Math.max(c.width,c.height)/110)),col={ok:'#15803d',ko:'#e8251a',na:'#6b7280',nota:'#b45309','':'#1f5fbf'};
+ S.pin.filter(p=>p.tav===T.id).forEach((p,k)=>{const px=p.x*c.width,py=p.y*c.height;x.fillStyle=col[pinClasse(p)]||col[''];x.strokeStyle='#fff';x.lineWidth=r/5;x.beginPath();x.arc(px,py-r,r,0,7);x.fill();x.stroke();x.fillStyle='#fff';x.font=`bold ${r}px sans-serif`;x.textAlign='center';x.textBaseline='middle';x.fillText(String(k+1),px,py-r)});
+ return new Promise(res=>c.toBlob(res,'image/jpeg',.85))}
+async function zipBuild(msg){const z=new JSZip(),man={foto:{},tav:{}};msg('Preparo le tabelle…');z.file(nomeFile('xlsx').replace(/\.xlsx$/,'')+'_tabelle.xlsx',wbBuild());
+ const fe=fotoElenco();for(const x of fe){const b=await DB.getBlob(x.f.id);if(b){z.file(x.file,b);man.foto[x.f.id]=x.file}}
+ let k=0;for(const T of S.tav){k++;msg(`Tavola ${k} di ${S.tav.length}…`);const b=await DB.getBlob(T.id),base='tavole/T'+String(k).padStart(2,'0')+'_'+pulisci(T.nome).slice(0,40);if(b){z.file(base+'.jpg',b);man.tav[T.id]=base+'.jpg'}const a=await tavolaConPunti(T);if(a)z.file(base+'_punti.jpg',a)}
+ z.file('commessa.json',JSON.stringify({...S,_file:man,_app:'TAB aria Greenhaus '+VERSIONE},null,1));
+ z.file('LEGGIMI.txt','Pacchetto TAB aria Greenhaus\r\ncommessa.json: dati completi (si reimporta nell\'app)\r\n*_tabelle.xlsx: tabelle di bilanciamento\r\nfoto/: foto numerate (Fxxx), elencate nel foglio Foto\r\ntavole/: tavole originali e con i punti numerati\r\n');
+ msg('Comprimo…');return z.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:5}})}
+async function consegna(blob,name){const fl=new File([blob],name,{type:blob.type||'application/octet-stream'});
+ if(navigator.canShare&&navigator.canShare({files:[fl]})){try{await navigator.share({files:[fl],title:name});return 'condiviso'}catch(e){if(e.name==='AbortError')return 'annullato'}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return 'scaricato'}
+async function importa(file){const m=t=>{const e=$('expMsg');if(e)e.textContent=t};try{
+ if(/\.zip$/i.test(file.name)){const z=await JSZip.loadAsync(file),j=JSON.parse(await z.file('commessa.json').async('string')),man=j._file||{foto:{},tav:{}};delete j._file;delete j._app;
+  for(const [id,path] of Object.entries({...man.foto,...man.tav})){const e=z.file(path);if(e)await DB.putBlob(id,await e.async('blob'))}
+  await caricaCommessa(j);m('Pacchetto importato.')}
+ else{const j=JSON.parse(await file.text());if(Array.isArray(j.tratti)){importaRete(j);return}if(!j.commessa)throw new Error('file non riconosciuto');await caricaCommessa(j)}}catch(e){m('Import non riuscito: '+e.message)}}
+async function caricaCommessa(j){j.id=j.id||uid();const esiste=index.some(x=>x.id===j.id);const fai=async()=>{S=fix(j);await DB.put(JSON.parse(JSON.stringify(S)));upIndex();curRete=0;curTav=null;render()};
+ if(esiste)conferma('Commessa già presente','Sul telefono c\'è già «'+j.commessa.nome+'». Sostituirla con quella del file?',fai);else await fai()}
+function importaRete(j){S.reti.push({id:uid(),nome:(j.rete||'Rete')+(j.titolo?' – '+j.titolo:''),tipo:j.rete==='Ripresa'?'Ripresa':'Mandata',perd:'',cl:'G',ngiri:3,ref:{},met:'prop',
+ tratti:j.tratti.map(t=>({nome:t.tratto,padre:t.padre||'',inn:t.innesto==='Diritto'?'Diritto':'Derivazione',des:t.descrizione||'',sez:t.b?t.a+'×'+t.b:t.a?'Ø'+t.a:'',q:t.q_term??'',mod:t.terminale||''}))});curRete=S.reti.length-1;tab='rete';save();render()}
+
+/* ============ azioni ============ */
+let fileUso='';
+const ACT={
+ chiudi:()=>{chiudi();return 'no'},okConf:()=>{const fn=conferma.fn;chiudi();fn&&fn();return 'no'},
+ guida:(i,b)=>{vai('guida',b.dataset.g);return 'no'},gvai:(i,b)=>{$('g-'+b.dataset.g)?.scrollIntoView();return 'no'},vaiExport:()=>{vai('export');return 'no'},
+ addStr:()=>S.commessa.strumenti.push({}),delStr:i=>S.commessa.strumenti.splice(i,1),
+ addRete:()=>{S.reti.push({id:uid(),nome:'Rete '+(S.reti.length+1),tipo:'Mandata',perd:'',cl:'G',tratti:[],ngiri:3,ref:{},met:'prop'});curRete=S.reti.length-1},
+ delRete:()=>{conferma('Eliminare la rete?','Si perdono tratti e misure ai terminali di «'+S.reti[curRete].nome+'».',()=>{S.reti.splice(curRete,1);curRete=0;save();render()});return 'no'},
+ impRete:()=>{fileUso='json';$('fileIn').accept='.json,application/json';$('fileIn').click();return 'no'},
+ impZip:()=>{fileUso='zip';$('fileIn').accept='.zip,.json,application/zip,application/json';$('fileIn').click();return 'no'},
+ impTav:()=>{fileUso='tav';$('fileIn').accept='application/pdf,image/*';$('fileIn').click();return 'no'},
+ addTr:()=>{const R=S.reti[curRete],last=R.tratti[R.tratti.length-1];R.tratti.push({nome:'',padre:last?last.nome:'',inn:'Derivazione'})},delTr:i=>S.reti[curRete].tratti.splice(i,1),
+ addVent:()=>S.vent.push({id:uid(),sig:'UTA '+(S.vent.length+1),V:[],I:[]}),
+ delVent:i=>{conferma('Eliminare il ventilatore?','Le misure inserite andranno perse.',()=>{S.vent.splice(i,1);save();render()});return 'no'},
+ addTrav:()=>S.trav.push({id:uid(),sig:'T'+(S.trav.length+1),rete:S.reti[curRete]?.id||'',forma:'R',giro:'1',let:[]}),
+ dupTrav:i=>{const o=S.trav[i],g=(num(o.giro)||1)+1;S.trav.splice(i+1,0,{...o,id:uid(),sig:o.sig+'·'+g,giro:String(g),let:[]})},
+ delTrav:i=>{conferma('Eliminare la traversa?','Le letture inserite andranno perse.',()=>{S.trav.splice(i,1);save();render()});return 'no'},
+ addGiro:()=>{const R=S.reti[curRete];R.ngiri=(R.ngiri||3)+1},delGiro:()=>{const R=S.reti[curRete];R.ngiri=Math.max(1,(R.ngiri||3)-1)},
+ addArc:()=>S.archivio.push({prod:'Officine Volta'}),delArc:i=>S.archivio.splice(i,1),
+ setRef:(i,b)=>{S.reti[curRete].ref[b.dataset.g]=b.dataset.m},
+ fotoEl:(i,b)=>{dlgFotoElemento(b.dataset.k,b.dataset.r,'Foto · '+(b.dataset.k==='check'?'Check list':refNome(b.dataset.k,b.dataset.r)));return 'no'},
+ scatta:(i,b)=>{prendiFoto({k:b.dataset.k,r:b.dataset.r,pin:b.dataset.pin||null},false);return 'no'},
+ galleria:(i,b)=>{prendiFoto({k:b.dataset.k,r:b.dataset.r,pin:b.dataset.pin||null},true);return 'no'},
+ fotoApri:(i,b)=>{dlgFoto(b.dataset.id);return 'no'},
+ fotoDel:(i,b)=>{const id=b.dataset.id;conferma('Eliminare la foto?','La foto viene cancellata dal telefono.',async()=>{S.foto=S.foto.filter(x=>x.id!==id);await DB.delBlob(id);urls.delete(id);save();render()});return 'no'},
+ tavAdd:()=>{tavMode=tavMode==='add'?'vedi':'add'},zoom:(i,b)=>{zoom=Math.min(6,Math.max(1,zoom*num(b.dataset.z)));return 'r'},
+ tavDel:()=>{const T=S.tav.find(t=>t.id===curTav);conferma('Eliminare la tavola?','«'+T.nome+'» e i suoi punti vengono eliminati; le foto restano.',async()=>{const ids=S.pin.filter(p=>p.tav===T.id).map(p=>p.id);S.pin=S.pin.filter(p=>p.tav!==T.id);S.foto.forEach(x=>{if(ids.includes(x.pin))x.pin=null});S.tav=S.tav.filter(t=>t.id!==T.id);await DB.delBlob(T.id);curTav=null;save();render()});return 'no'},
+ pinApri:(i,b)=>{dlgPin(b.dataset.id);return 'no'},pinMove:(i,b)=>{tavMode='move:'+b.dataset.id;chiudi();return 'no'},
+ pinDel:(i,b)=>{const id=b.dataset.id;S.pin=S.pin.filter(p=>p.id!==id);S.foto.forEach(x=>{if(x.pin===id)x.pin=null});chiudi();save();return 'no'},
+ esempio:()=>{S=esempio();upIndex()},
+ delCom:()=>{conferma('Eliminare la commessa?','«'+S.commessa.nome+'» viene cancellata da questo telefono, con foto e tavole. Esporta prima il pacchetto se ti serve.',async()=>{const id=S.id;for(const x of S.foto)await DB.delBlob(x.id);for(const t of S.tav)await DB.delBlob(t.id);await DB.del(id);index=index.filter(x=>x.id!==id);if(index.length)await apri(index[0].id);else{S=blank();upIndex();render()}});return 'no'},
+ xls:()=>{consegna(new Blob([wbBuild()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),nomeFile('xlsx')).then(r=>{$('expMsg').textContent='Excel '+r+'.'});return 'no'},
+ zip:()=>{const m=t=>{const e=$('expMsg');if(e)e.textContent=t};zipBuild(m).then(b=>consegna(b,nomeFile('zip'))).then(r=>{if(r!=='annullato'){S.exp=Date.now();save()}m('Pacchetto '+r+'.');banner()}).catch(e=>m('Export non riuscito: '+e.message));return 'no'}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const r=ACT[b.dataset.act](+b.dataset.i,b);if(r!=='no'){if(r!=='r')save();render()}});
+$('fileIn').addEventListener('change',async e=>{const fl=[...e.target.files];e.target.value='';for(const file of fl){if(fileUso==='tav')await importaTavola(file);else await importa(file)}});
+$('selCom').addEventListener('change',e=>apri(e.target.value));
+$('btnNew').onclick=()=>{S=blank();S.creato=Date.now();upIndex();vai('commessa');save()};
+
+function esempio(){const s=blank();s.creato=Date.now();s.commessa={...s.commessa,nome:'Esempio – Uffici piano primo',cliente:'Esempio',impianto:'UTA 1 mandata',note:'Dati di esempio: M2 già tarato al secondo giro, M3 solo primo giro.',strumenti:[{tipo:'Balometro',mod:'(esempio)'},{tipo:'Micromanometro con Pitot',mod:'(esempio)'}]};
+ const T=[{nome:'M1',padre:'',inn:'Derivazione',sez:'630×400',des:'Principale da UTA 1'},{nome:'M2',padre:'M1',inn:'Derivazione',sez:'400×300',des:'Secondario'},{nome:'M3',padre:'M1',inn:'Derivazione',sez:'400×300',des:'Secondario'}];
+ [['M2',[['D1','Ufficio 101',400,[352,398]],['D2','Ufficio 101',400,[371,401]],['D3','Ufficio 102',450,[455,441]],['D4','Ufficio 103',550,[612,560]]]],['M3',[['D5','Sala riunioni',600,[648]],['D6','Sala riunioni',600,[590]],['D7','Corridoio',300,[351]],['D8','Ufficio 104',300,[318]]]]].forEach(([p,ts])=>ts.forEach(([n,loc,q,l])=>T.push({nome:n,padre:p,inn:'Derivazione',q:String(q),loc,mod:'DF 600',mis:{met:'bal',let:l.map(String)}})));
+ s.vent=[{id:uid(),sig:'UTA 1',serv:'Mandata uffici',qp:'3600',psp:'450',np:'1450',Pt:'1.5',In:'3.4',V:['398','401','399'],I:['2.6','2.7','2.6'],cos:'0.82',n:'1450',pa:'-120',pm:'330',qm:'3695'}];
+ s.reti=[{id:uid(),nome:'Mandata UTA 1',tipo:'Mandata',perd:'2',cl:'G',uta:'UTA 1',tratti:T,ngiri:3,ref:{},met:'prop'}];return s}
+
+/* ============ avvio ============ */
+let instEv=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('btnInst').hidden=false});
+$('btnInst').onclick=async()=>{if(!instEv)return;instEv.prompt();await instEv.userChoice;instEv=null;$('btnInst').hidden=true};
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&h!==tab)vai(h)});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearTimeout(save.t);scrivi()}});
+(async function boot(){
+ try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(_){}
+ try{const all=await DB.all();index=all.map(x=>({id:x.id,nome:x.commessa?.nome,upd:x.upd||0}));const cur=localStorage.getItem('tab-cur'),c=all.find(x=>x.id===cur)||all.sort((a,b)=>(b.upd||0)-(a.upd||0))[0];if(c)S=fix(c);tab=localStorage.getItem('tab-tab')||tab}catch(e){mostra('Archivio del telefono non disponibile: '+e.message)}
+ const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))tab=h;
+ drawSel();render();banner();
+ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){const prima=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js').catch(()=>{});let ric=!prima;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(ric)return;ric=true;const b=$('banner');b.hidden=false;b.innerHTML='App aggiornata. <button class="sm" onclick="location.reload()">Ricarica</button>'})}
+})();
