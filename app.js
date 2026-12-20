@@ -1,6 +1,6 @@
 /* TAB aria Greenhaus — interfaccia. Tutto resta sul telefono (IndexedDB) finché non si esporta. */
 'use strict';
-const VERSIONE='1.0.0';
+const VERSIONE='1.0.1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(x,d=0)=>ok(x)?x.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
@@ -13,7 +13,7 @@ const dataOra=t=>t?new Date(t).toLocaleString('it-IT',{day:'2-digit',month:'2-di
 const blank=()=>({id:uid(),v:2,upd:Date.now(),exp:0,commessa:{nome:'Nuova commessa',cliente:'',impianto:'',indirizzo:'',data:today(),tecnico:'',squadra:'',note:'',strumenti:[]},check:{},reti:[],vent:[],trav:[],archivio:[],rapide:{},tav:[],pin:[],foto:[]});
 function fix(s){const b=blank();s=Object.assign(b,s);s.commessa=Object.assign(blank().commessa,s.commessa);
  ['reti','vent','trav','archivio','tav','pin','foto'].forEach(k=>{if(!Array.isArray(s[k]))s[k]=[]});
- s.reti.forEach(r=>{r.tratti=r.tratti||[];r.ngiri=r.ngiri||3;r.ref=r.ref||{};r.id=r.id||uid()});s.vent.forEach(v=>{v.id=v.id||uid();v.V=v.V||[];v.I=v.I||[]});s.trav.forEach(t=>{t.id=t.id||uid()});return s}
+ s.reti.forEach(r=>{r.tratti=r.tratti||[];r.tratti.forEach(t=>{if(t.sez&&t.a==null&&t.b==null){const z=String(t.sez).replace(/\s/g,''),m=z.match(/^(\d+(?:[.,]\d+)?)[x×*](\d+(?:[.,]\d+)?)$/i),c=z.match(/^[Øø∅]?(\d+(?:[.,]\d+)?)$/);if(m){t.a=m[1];t.b=m[2]}else if(c){t.a=c[1];t.b=''}}delete t.sez});r.ngiri=r.ngiri||3;r.ref=r.ref||{};r.id=r.id||uid()});s.vent.forEach(v=>{v.id=v.id||uid();v.V=v.V||[];v.I=v.I||[]});s.trav.forEach(t=>{t.id=t.id||uid()});return s}
 let S=blank(), tab='commessa', curRete=0, index=[], curTav=null, tavMode='vedi', zoom=1, guidaApri=null;
 const urls=new Map();
 
@@ -103,10 +103,10 @@ function rRete(){const R=S.reti[curRete];let h=`<div class="card"><div class="hd
  if(R){const p=`reti.${curRete}.`,M=modello(R);
  h+=`<div class="card"><h2>${esc(R.nome)}</h2><div class="grid">${fld('Nome',inp(p+'nome'))}${fld('Tipo',sel(p+'tipo',[['Mandata','Mandata'],['Ripresa','Ripresa'],['Espulsione','Espulsione'],['Aria esterna','Aria esterna']]))}${fld('Perdite d\'aria a valle (%)',inp(p+'perd',{n:1,ph:'0'}))}${fld('Classe locali predefinita',sel(p+'cl',Object.entries(TOLL).map(([k,v])=>[k,v.nome])))}${fld('Ventilatore / UTA',sel(p+'uta',[['','–']].concat(S.vent.map(v=>[v.sig,v.sig]))))}</div>
 <p class="note">Le perdite servono al metodo della misura traversa: ogni condotto si tara alla portata di progetto aumentata delle perdite a valle.</p></div>
-<div class="card"><h2>Tratti</h2><p class="note">Un tratto per riga. «Diritto» prosegue il condotto del padre dopo uno stacco; la portata si scrive solo sui terminali. Locale e classe servono alle tolleranze di Tab. 6.1.</p>
+<div class="card"><div class="hd"><h2>Tratti</h2>${help('innesti')}</div><p class="note">Un tratto per riga, da un nodo al successivo; la portata si scrive solo sui terminali, quelle dei rami si sommano da sole. <b>Nuovo ramo</b>: il tratto parte da uno stacco laterale del padre (un ramo che si stacca). <b>Prosegue il padre</b>: è lo stesso condotto che continua dopo uno stacco, magari con sezione ridotta. Canali circolari: scrivi solo il diametro nel lato a. Locale e classe servono alle tolleranze di Tab. 6.1.</p>
 <datalist id="dlT">${R.tratti.map(t=>`<option value="${esc(t.nome)}">`).join('')}</datalist><datalist id="dlA">${S.archivio.map(a=>`<option value="${esc(a.cod)}">`).join('')}</datalist>
-<div class="scroll"><table class="stack"><thead><tr><th>Tratto</th><th>Padre</th><th>Innesto</th><th>Descrizione</th><th>Sezione mm</th><th class="n">q term. m³/h</th><th>Modello terminale</th><th>Locale</th><th>Classe</th><th></th></tr></thead><tbody>
-${R.tratti.map((t,i)=>{const q=`${p}tratti.${i}.`;return `<tr><td data-l="Tratto">${inp(q+'nome',{cls:'w80',al:'Tratto'})}</td><td data-l="Padre">${inp(q+'padre',{cls:'w80',list:'dlT',al:'Padre'})}</td><td data-l="Innesto">${sel(q+'inn',[['Derivazione','Deriv.'],['Diritto','Diritto']],{al:'Innesto'})}</td><td data-l="Descrizione">${inp(q+'des',{al:'Descrizione'})}</td><td data-l="Sezione">${inp(q+'sez',{cls:'w80',ph:'a×b / Ø',al:'Sezione'})}</td><td data-l="q terminale">${inp(q+'q',{n:1,cls:'w80',al:'Portata terminale'})}</td><td data-l="Modello">${inp(q+'mod',{list:'dlA',al:'Modello'})}</td><td data-l="Locale">${inp(q+'loc',{cls:'w80',al:'Locale'})}</td><td data-l="Classe">${sel(q+'cl',[['','(rete)'],['G','Gen.'],['I','Ind./comm.'],['S','Speciali']],{al:'Classe'})}</td><td><button class="sm ghost" data-act="delTr" data-i="${i}" aria-label="Togli tratto">Togli</button></td></tr>`}).join('')}
+<div class="scroll"><table class="stack"><thead><tr><th>Tratto</th><th>Padre</th><th>Tipo di tratto</th><th>Descrizione</th><th>Lato a / Ø mm</th><th>Lato b mm</th><th class="n">q term. m³/h</th><th>Modello terminale</th><th>Locale</th><th>Classe</th><th></th></tr></thead><tbody>
+${R.tratti.map((t,i)=>{const q=`${p}tratti.${i}.`;return `<tr><td data-l="Tratto">${inp(q+'nome',{cls:'w80',al:'Tratto'})}</td><td data-l="Padre">${inp(q+'padre',{cls:'w80',list:'dlT',al:'Padre'})}</td><td data-l="Tipo di tratto">${sel(q+'inn',[['Derivazione','Nuovo ramo'],['Diritto','Prosegue il padre']],{al:'Tipo di tratto'})}</td><td data-l="Descrizione">${inp(q+'des',{al:'Descrizione'})}</td><td data-l="Lato a / Ø mm">${inp(q+'a',{n:1,cls:'w80',ph:'a o Ø',al:'Lato a o diametro'})}</td><td data-l="Lato b mm">${inp(q+'b',{n:1,cls:'w80',ph:'vuoto se Ø',al:'Lato b'})}</td><td data-l="q terminale">${inp(q+'q',{n:1,cls:'w80',al:'Portata terminale'})}</td><td data-l="Modello">${inp(q+'mod',{list:'dlA',al:'Modello'})}</td><td data-l="Locale">${inp(q+'loc',{cls:'w80',al:'Locale'})}</td><td data-l="Classe">${sel(q+'cl',[['','(rete)'],['G','Gen.'],['I','Ind./comm.'],['S','Speciali']],{al:'Classe'})}</td><td><button class="sm ghost" data-act="delTr" data-i="${i}" aria-label="Togli tratto">Togli</button></td></tr>`}).join('')}
 </tbody></table></div><div class="row"><button class="sm" data-act="addTr">Aggiungi tratto</button></div></div>
 <div class="card"><h2>Struttura per il bilanciamento</h2>${M.err.length?`<p class="ko">${M.err.map(esc).join('<br>')}</p>`:''}<div class="tree">${albero(M)}</div></div>`}
  $('t-rete').innerHTML=h}
@@ -270,7 +270,7 @@ async function importa(file){const m=t=>{const e=$('expMsg');if(e)e.textContent=
 async function caricaCommessa(j){j.id=j.id||uid();const esiste=index.some(x=>x.id===j.id);const fai=async()=>{S=fix(j);await DB.put(JSON.parse(JSON.stringify(S)));upIndex();curRete=0;curTav=null;render()};
  if(esiste)conferma('Commessa già presente','Sul telefono c\'è già «'+j.commessa.nome+'». Sostituirla con quella del file?',fai);else await fai()}
 function importaRete(j){S.reti.push({id:uid(),nome:(j.rete||'Rete')+(j.titolo?' – '+j.titolo:''),tipo:j.rete==='Ripresa'?'Ripresa':'Mandata',perd:'',cl:'G',ngiri:3,ref:{},met:'prop',
- tratti:j.tratti.map(t=>({nome:t.tratto,padre:t.padre||'',inn:t.innesto==='Diritto'?'Diritto':'Derivazione',des:t.descrizione||'',sez:t.b?t.a+'×'+t.b:t.a?'Ø'+t.a:'',q:t.q_term??'',mod:t.terminale||''}))});curRete=S.reti.length-1;tab='rete';save();render()}
+ tratti:j.tratti.map(t=>({nome:t.tratto,padre:t.padre||'',inn:t.innesto==='Diritto'?'Diritto':'Derivazione',des:t.descrizione||'',a:t.a??'',b:t.b??'',q:t.q_term??'',mod:t.terminale||''}))});curRete=S.reti.length-1;tab='rete';save();render()}
 
 /* ============ azioni ============ */
 let fileUso='';
@@ -311,7 +311,7 @@ $('selCom').addEventListener('change',e=>apri(e.target.value));
 $('btnNew').onclick=()=>{S=blank();S.creato=Date.now();upIndex();vai('commessa');save()};
 
 function esempio(){const s=blank();s.creato=Date.now();s.commessa={...s.commessa,nome:'Esempio – Uffici piano primo',cliente:'Esempio',impianto:'UTA 1 mandata',note:'Dati di esempio: M2 già tarato al secondo giro, M3 solo primo giro.',strumenti:[{tipo:'Balometro',mod:'(esempio)'},{tipo:'Micromanometro con Pitot',mod:'(esempio)'}]};
- const T=[{nome:'M1',padre:'',inn:'Derivazione',sez:'630×400',des:'Principale da UTA 1'},{nome:'M2',padre:'M1',inn:'Derivazione',sez:'400×300',des:'Secondario'},{nome:'M3',padre:'M1',inn:'Derivazione',sez:'400×300',des:'Secondario'}];
+ const T=[{nome:'M1',padre:'',inn:'Derivazione',a:'630',b:'400',des:'Principale da UTA 1'},{nome:'M2',padre:'M1',inn:'Derivazione',a:'400',b:'300',des:'Secondario'},{nome:'M3',padre:'M1',inn:'Derivazione',a:'400',b:'300',des:'Secondario'}];
  [['M2',[['D1','Ufficio 101',400,[352,398]],['D2','Ufficio 101',400,[371,401]],['D3','Ufficio 102',450,[455,441]],['D4','Ufficio 103',550,[612,560]]]],['M3',[['D5','Sala riunioni',600,[648]],['D6','Sala riunioni',600,[590]],['D7','Corridoio',300,[351]],['D8','Ufficio 104',300,[318]]]]].forEach(([p,ts])=>ts.forEach(([n,loc,q,l])=>T.push({nome:n,padre:p,inn:'Derivazione',q:String(q),loc,mod:'DF 600',mis:{met:'bal',let:l.map(String)}})));
  s.vent=[{id:uid(),sig:'UTA 1',serv:'Mandata uffici',qp:'3600',psp:'450',np:'1450',Pt:'1.5',In:'3.4',V:['398','401','399'],I:['2.6','2.7','2.6'],cos:'0.82',n:'1450',pa:'-120',pm:'330',qm:'3695'}];
  s.reti=[{id:uid(),nome:'Mandata UTA 1',tipo:'Mandata',perd:'2',cl:'G',uta:'UTA 1',tratti:T,ngiri:3,ref:{},met:'prop'}];return s}

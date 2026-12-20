@@ -11,6 +11,18 @@ const GUIDA=[
 <g font-size="11" fill="currentColor">${T(158,27,'UTA / vent.')}${T(186,58,'principale')}${T(18,64,'secondario')}${T(305,64,'secondario')}${T(30,104,'diramazione')}${T(262,104,'diramazione')}${T(205,128,'sottodiram.')}${T(140,200,'stacchi = terminali (in rosso)')}</g>`),
  txt:`<p><b>Principale</b>: porta tutta la portata del ventilatore. <b>Secondario</b>: parte dal principale e alimenta due o più diramazioni. <b>Diramazione</b>: parte da un secondario e alimenta due o più sottodiramazioni. <b>Sottodiramazione</b>: alimenta due o più stacchi. <b>Stacco</b>: il condotto che serve un solo terminale.</p><p>L'app ricava questi livelli da sola dalla scheda Rete: un tratto «Diritto» prosegue il condotto del padre, un tratto «Derivazione» apre un ramo nuovo.</p>`},
 
+{id:'innesti',tit:'«Nuovo ramo» o «Prosegue il padre»?',fig:SV('0 0 360 175',`
+<rect x="4" y="22" width="40" height="34" rx="4" fill="none" stroke="currentColor" stroke-width="2"/>${T(10,43,'UTA','font-size="11" fill="currentColor"')}
+<g fill="none" stroke-linecap="round"><path d="M44 39H150" stroke="currentColor" stroke-width="14"/><path d="M150 39H270" stroke="#1f5fbf" stroke-width="10"/><path d="M270 39H340" stroke="#1f5fbf" stroke-width="6"/>
+<path d="M150 46V110M270 42V110M340 42V110" stroke="#e8251a" stroke-width="5"/></g>
+<g fill="currentColor"><rect x="136" y="110" width="28" height="8"/><rect x="256" y="110" width="28" height="8"/><rect x="326" y="110" width="28" height="8"/></g>
+<g font-size="11" fill="currentColor">${T(70,20,'M1')}${T(190,20,'M2')}${T(292,20,'M3')}${T(158,90,'D1')}${T(278,90,'D2')}${T(312,90,'D3')}</g>
+<g font-size="10" fill="currentColor">${T(4,140,'nero: M1 nuovo ramo (radice)')}${T(4,154,'blu: M2 e M3 proseguono il padre (Diritto)')}${T(4,168,'rosso: D1, D2, D3 nuovi rami (Derivazione)')}</g>`),
+ txt:`<p>Ogni riga della scheda Rete è un tratto di canale <b>da un nodo al successivo</b>, cioè fino al prossimo stacco. Per ogni tratto indichi il padre, cioè il tratto da cui arriva l'aria, e come ne esce:</p>
+<ul><li><b>Nuovo ramo (Derivazione)</b>: il tratto si stacca di lato dal padre, con un raccordo a T o a stacco. Ha la sua serranda di taratura e va bilanciato rispetto agli altri rami.</li><li><b>Prosegue il padre (Diritto)</b>: è <b>lo stesso condotto</b> che continua dopo uno stacco, spesso con una sezione più piccola. Non è un ramo nuovo: per il bilanciamento M1, M2 e M3 sono un'unica dorsale.</li></ul>
+<table class="mini"><tr><th>Tratto</th><th>Padre</th><th>Tipo</th><th>Portata</th></tr><tr><td>M1</td><td>–</td><td>Nuovo ramo</td><td>–</td></tr><tr><td>D1</td><td>M1</td><td>Nuovo ramo</td><td>q del diffusore</td></tr><tr><td>M2</td><td>M1</td><td>Prosegue il padre</td><td>–</td></tr><tr><td>D2</td><td>M2</td><td>Nuovo ramo</td><td>q del diffusore</td></tr><tr><td>M3</td><td>M2</td><td>Prosegue il padre</td><td>–</td></tr><tr><td>D3</td><td>M3</td><td>Nuovo ramo</td><td>q del diffusore</td></tr></table>
+<p>Se in dubbio: c'è un raccordo laterale con la sua serranda? Allora è un nuovo ramo. Il canale va avanti dritto dopo lo stacco? Allora prosegue il padre. Se disegni il terminale in fondo alla dorsale, anche quello può essere scritto come nuovo ramo dell'ultimo tratto.</p>`},
+
 {id:'sezione',tit:'Dove fare la sezione di misura nel canale',fig:SV('0 0 360 150',`
 <g fill="none" stroke="currentColor" stroke-width="2"><path d="M10 40H250Q290 40 290 80V140M10 100H230Q240 100 240 110V140"/></g>
 <path d="M20 70H70" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
