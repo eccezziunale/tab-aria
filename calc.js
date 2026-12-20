@@ -41,7 +41,7 @@ function qTerm(t,g){ // portata m3/h della lettura g del terminale t
  return {q:NaN}}
 function lastQ(t){const L=(t.mis?.let)||[];for(let g=L.length-1;g>=0;g--){const r=qTerm(t,g);if(ok(r.q))return {q:r.q,g}}return {q:NaN,g:-1}}
 function firstQ(t){const L=(t.mis?.let)||[];for(let g=0;g<L.length;g++){const r=qTerm(t,g);if(ok(r.q))return r.q}return NaN}
-function tollTerm(rete,t){const k=(t.cl||rete.cl||'G'),loc=(t.loc||'').trim();let n=1;if(loc)n=rete.tratti.filter(x=>num(x.q)>0&&(x.loc||'').trim()===loc).length;return TOLL[k].v[Math.min(Math.max(n,1),3)-1].concat([n])}
+function tollTerm(rete,t){const k=(rete.cl||'G'),loc=(t.loc||'').trim();let n=1;if(loc)n=rete.tratti.filter(x=>num(x.q)>0&&(x.loc||'').trim()===loc).length;return TOLL[k].v[Math.min(Math.max(n,1),3)-1].concat([n])}
 function esitoTerm(R,t){const L=lastQ(t),[lo,hi]=tollTerm(R,t),sc=(L.q/num(t.q)-1)*100;return ok(sc)?(sc>=lo-1e-9&&sc<=hi+1e-9):null}
 
 function modello(rete){ // rami, membri, portate
