@@ -1,6 +1,6 @@
 /* TAB aria Greenhaus — interfaccia. Tutto resta sul telefono (IndexedDB) finché non si esporta. */
 'use strict';
-const VERSIONE='1.4.0';
+const VERSIONE='1.4.1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(x,d=0)=>ok(x)?x.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
@@ -18,7 +18,12 @@ let S=blank(), tab='commessa', curRete=0, index=[], curTav=null, tavMode='vedi',
 const urls=new Map();
 
 /* ============ salvataggio ============ */
-function save(){S.upd=Date.now();clearTimeout(save.t);save.t=setTimeout(scrivi,500);banner()}
+function dentro(pt,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if(((a[1]>pt[1])!==(b[1]>pt[1]))&&(pt[0]<(b[0]-a[0])*(pt[1]-a[1])/(b[1]-a[1])+a[0]))c=!c}return c}
+function area(pts){let a=0;for(let i=0,j=pts.length-1;i<pts.length;j=i++)a+=(pts[j][0]+pts[i][0])*(pts[j][1]-pts[i][1]);return Math.abs(a/2)}
+function assegnaLocali(){let n=0;S.reti.forEach(R=>{const padri=new Set(R.tratti.map(t=>t.padre));R.tratti.forEach(t=>{if(t.locAuto&&(padri.has(t.nome)||isMont(t))){t.loc='';t.locAuto=false;n++}if(!t.geo||isMont(t)||padri.has(t.nome))return;if(t.loc&&!t.locAuto)return;const T=S.tav.find(x=>x.id===t.geo.tav);if(!T||!T.poli)return;
+ let best=null;for(const pl of T.poli){if(!pl.chiuso||!pl.nome)continue;if(dentro([t.geo.x2,t.geo.y2],pl.pts)){const a=area(pl.pts);if(!best||a<best.a)best={a,nome:pl.nome}}}
+ const v=best?best.nome:'';if(v!==(t.loc||'')&&(v||t.locAuto)){t.loc=v;t.locAuto=!!v;n++}})});return n}
+function save(){assegnaLocali();S.upd=Date.now();clearTimeout(save.t);save.t=setTimeout(scrivi,500);banner()}
 async function scrivi(){try{await DB.put(JSON.parse(JSON.stringify(S)));localStorage.setItem('tab-cur',S.id);upIndex()}catch(e){mostra('Errore di salvataggio sul telefono: '+e.message)}}
 function upIndex(){const e={id:S.id,nome:S.commessa.nome,upd:S.upd},i=index.findIndex(x=>x.id===S.id);if(i<0)index.unshift(e);else index[i]=e;drawSel()}
 function drawSel(){$('selCom').innerHTML=index.slice().sort((a,b)=>b.upd-a.upd).map(x=>`<option value="${esc(x.id)}"${x.id===S.id?' selected':''}>${esc(x.nome||'(senza nome)')}</option>`).join('')}
@@ -39,7 +44,7 @@ document.addEventListener('change',e=>{const el=e.target;
  if(el.id==='montArr'){const z=$('montZ2'),T=S.tav.find(t=>t.id===el.value);if(z&&T&&T.quota!=null)z.value=T.quota;return}
  if(['montZ1','montZ2','montA','montB'].includes(el.id))return;
  if(el.id==='selDrawRete'){drawRete=el.value;drawFrom=null;render();return}
- if(!el.dataset||!el.dataset.b)return;{const m=el.dataset.b.match(/^reti\.(\d+)\.tratti\.(\d+)\.nome$/);if(m){const R=S.reti[+m[1]],v=el.value.trim();if(v&&R.tratti.some((t,j)=>j!==+m[2]&&t.nome===v)){el.value=getP(el.dataset.b);mostra('Esiste già un tratto «'+v+'» in questa rete.');return}rinomina(R,getP(el.dataset.b),v)}}setP(el.dataset.b,el.value);if(el.dataset.b==='commessa.nome')upIndex();save();
+ if(!el.dataset||!el.dataset.b)return;{const m=el.dataset.b.match(/^reti\.(\d+)\.tratti\.(\d+)\.nome$/);if(m){const R=S.reti[+m[1]],v=el.value.trim();if(v&&R.tratti.some((t,j)=>j!==+m[2]&&t.nome===v)){el.value=getP(el.dataset.b);mostra('Esiste già un tratto «'+v+'» in questa rete.');return}rinomina(R,getP(el.dataset.b),v)}}setP(el.dataset.b,el.value);if(/\.tratti\.\d+\.loc$/.test(el.dataset.b)){const k=el.dataset.b.split('.');S.reti[+k[1]].tratti[+k[3]].locAuto=false}if(el.dataset.b==='commessa.nome')upIndex();save();
  if(el.closest('#dlg')){dlgRefresh&&dlgRefresh();return}
  setTimeout(()=>{const a=document.activeElement?.dataset?.b;const y=scrollY;render();scrollTo(0,y);if(a){const n=document.querySelector(`main [data-b="${CSS.escape(a)}"]`);n&&n.focus({preventScroll:true})}},0)});
 
