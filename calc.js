@@ -97,3 +97,33 @@ function ventCalc(vt){
  let qm=num(vt.qm),fonte='inserita';if(vt.qtrav){const tv=S.trav.find(x=>x.id===vt.qtrav);if(tv){const r=travCalc(tv);if(ok(r.q)){qm=r.q;fonte='traversa '+tv.sig}}}
  const qp=num(vt.qp),sc=qm/qp-1,dps=num(vt.pm)-num(vt.pa),n1=num(vt.n),n2=n1*qp/qm,k=n2/n1;
  return {Vm,Im,P,qm,fonte,sc,dps,n2,dps2:dps*k*k,P2:P*k*k*k,esito:ok(sc)?(sc>=TOLL_VENT[0]/100&&sc<=TOLL_VENT[1]/100):null,Iover:ok(Im)&&num(vt.In)>0&&Im>num(vt.In)}}
+
+/* ===== Perdite di carico (Darcy-Weisbach + Colebrook, diametro equivalente di Huebscher) ===== */
+const PDC_DEF={eps:'0.15',zc:'0.3',zs:'1.0',zd:'0.1',dpt:'25',marg:'10',T:'20',vmax:'7'};
+function pdcPar(R){const p=Object.assign({},PDC_DEF,R.pdc||{}),g=k=>num(p[k]);return {eps:g('eps')/1000,zc:g('zc'),zs:g('zs'),zd:g('zd'),dpt:g('dpt'),marg:g('marg')/100,T:g('T'),vmax:g('vmax')}}
+function sezione(t){const a=num(t.a),b=num(t.b);if(!(a>0))return null;if(b>0){const A=a*b/1e6,De=1.30*Math.pow(a*b,0.625)/Math.pow(a+b,0.25)/1000;return {A,De,txt:a+'×'+b}}const D=a/1000;return {A:Math.PI*D*D/4,De:D,txt:'Ø'+a}}
+function colebrook(Re,eD){if(!(Re>0))return NaN;if(Re<2300)return 64/Re;let f=0.02;for(let i=0;i<30;i++){f=Math.pow(-2*Math.log10(eD/3.7+2.51/(Re*Math.sqrt(f))),-2)}return f}
+function lunghezza(t){if(ok(num(t.L)))return {L:num(t.L),fonte:'inserita'};if(!t.geo)return {L:NaN,fonte:''};
+ if(t.geo.mont){const dz=Math.abs(num(t.z2)-num(t.z1));return ok(dz)?{L:dz,fonte:'dislivello'}:{L:NaN,fonte:''}}
+ const T=S.tav.find(x=>x.id===t.geo.tav);if(!T||!(num(T.scala)>0))return {L:NaN,fonte:'manca la scala'};
+ return {L:Math.hypot((t.geo.x2-t.geo.x1)*T.w,(t.geo.y2-t.geo.y1)*T.h)*num(T.scala),fonte:'dal disegno'}}
+function angolo(a,b){if(!a||!b||!a.geo||!b.geo||a.geo.mont||b.geo.mont)return 0;const Ta=S.tav.find(x=>x.id===a.geo.tav),W=Ta?Ta.w:1,H=Ta?Ta.h:1;const ax=(a.geo.x2-a.geo.x1)*W,ay=(a.geo.y2-a.geo.y1)*H,bx=(b.geo.x2-b.geo.x1)*W,by=(b.geo.y2-b.geo.y1)*H,la=Math.hypot(ax,ay),lb=Math.hypot(bx,by);if(!la||!lb)return 0;return Math.acos(Math.max(-1,Math.min(1,(ax*bx+ay*by)/(la*lb))))*180/Math.PI}
+function pdc(R){const P=pdcPar(R),rho=101325/(287.05*(P.T+273.15)),mu=1.458e-6*Math.pow(P.T+273.15,1.5)/(P.T+273.15+110.4),nu=mu/rho,Q=qTratti(R),by=new Map(R.tratti.map(t=>[t.nome,t])),figli=new Set(R.tratti.map(t=>t.padre)),out=new Map();
+ R.tratti.forEach(t=>{const q=(Q.get(t.nome)||0)/3600,sz=sezione(t),zero=t.geo&&!t.geo.mont&&t.geo.x1===t.geo.x2&&t.geo.y1===t.geo.y2,Lr=zero?{L:0,fonte:''}:lunghezza(t),leaf=!figli.has(t.nome),pT=t.padre?by.get(t.padre):null,w=[];
+  let v=NaN,R1=NaN,dpd=NaN,z=0,dpc=0;
+  if(zero){}else if(sz&&q>0){v=q/sz.A;const vE=q/(Math.PI*sz.De*sz.De/4),Re=vE*sz.De/nu,fr=colebrook(Re,P.eps/sz.De);R1=fr/sz.De*rho*vE*vE/2;dpd=ok(Lr.L)?R1*Lr.L:NaN;
+   if(t.geo&&t.geo.mont)z+=2*P.zc;
+   else if(pT){if(t.inn==='Diritto'){z+=P.zd;const an=angolo(pT,t);if(an>60)z+=P.zc*Math.round(an/90)}else z+=P.zs}
+   z+=num(t.zeta)||0;dpc=z*rho*v*v/2;if(v>P.vmax)w.push('velocità oltre '+f(P.vmax,1)+' m/s')}
+  else{if(!sz)w.push('sezione mancante');if(!(q>0))w.push('portata nulla')}
+  if(!zero&&!ok(Lr.L))w.push('lunghezza mancante');
+  const dpComp=t.comp&&ok(num(t.comp.dp))?num(t.comp.dp):0,dpT=leaf&&num(t.q)>0?(ok(num(t.dpt))?num(t.dpt):P.dpt):0;
+  const tot=(ok(dpd)?dpd:0)+dpc+dpComp+dpT;
+  out.set(t.nome,{t,q:q*3600,sz,L:Lr.L,Lf:Lr.fonte,v,R1,dpd,z,dpc,dpComp,dpT,tot,w,leaf})});
+ // cumulata dall'UTA a valle
+ const cum=new Map(),go=(t,seen=new Set())=>{if(cum.has(t.nome))return cum.get(t.nome);if(seen.has(t.nome))return 0;seen.add(t.nome);const p=t.padre?by.get(t.padre):null,c=(p?go(p,seen):0)+out.get(t.nome).tot;cum.set(t.nome,c);return c};
+ R.tratti.forEach(t=>go(t));
+ let crit=null;R.tratti.forEach(t=>{const o=out.get(t.nome);o.cum=cum.get(t.nome);if(o.leaf&&num(t.q)>0&&(!crit||o.cum>crit.cum))crit={t,cum:o.cum}});
+ const path=new Set();if(crit){let t=crit.t;while(t){path.add(t.nome);t=t.padre?by.get(t.padre):null}}
+ const incompleti=[...out.values()].filter(o=>o.w.some(x=>x==='sezione mancante'||x==='lunghezza mancante')&&!(o.t.geo&&!o.t.geo.mont&&o.t.geo.x1===o.t.geo.x2&&o.t.geo.y1===o.t.geo.y2)).length;
+ return {P,rho,out,crit,path,incompleti,prev:crit?crit.cum*(1+P.marg):NaN}}
