@@ -98,9 +98,20 @@ function ventCalc(vt){
  const qp=num(vt.qp),sc=qm/qp-1,dps=num(vt.pm)-num(vt.pa),n1=num(vt.n),n2=n1*qp/qm,k=n2/n1;
  return {Vm,Im,P,qm,fonte,sc,dps,n2,dps2:dps*k*k,P2:P*k*k*k,esito:ok(sc)?(sc>=TOLL_VENT[0]/100&&sc<=TOLL_VENT[1]/100):null,Iover:ok(Im)&&num(vt.In)>0&&Im>num(vt.In)}}
 
+
+/* Tabelle digitalizzate dal manuale Woods (cap. 6), le stesse del calcolatore Greenhaus: K(x, p) con interpolazione bilineare */
+const WOODS={"F69":{"p":[1],"x":[0,0.04,0.09,0.14,0.15,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.2,1.4,1.5,1.6,1.8,2,2.2,2.4,2.5,2.6,2.8,3],"k":[[1],[0.9],[0.8],[0.7],[0.66],[0.47],[0.355],[0.292],[0.25],[0.226],[0.209],[0.197],[0.187],[0.177],[0.163],[0.155],[0.151],[0.148],[0.144],[0.14],[0.136],[0.139],[0.14],[0.144],[0.152],[0.16]]},"F610":{"p":[0.2,0.3,0.5,1,2],"x":[0,0.05,0.1,0.15,0.2,0.25,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.2,1.4,1.5],"k":[[1.12,1.12,1.03,1.03,1.03],[0.98,0.95,0.92,0.9,0.88],[0.89,0.82,0.78,0.76,0.73],[0.813,0.746,0.696,0.669,0.578],[0.733,0.655,0.578,0.514,0.435],[0.649,0.559,0.465,0.407,0.356],[0.586,0.492,0.404,0.353,0.31],[0.506,0.424,0.333,0.287,0.248],[0.461,0.382,0.286,0.242,0.203],[0.436,0.353,0.251,0.21,0.172],[0.423,0.333,0.23,0.191,0.152],[0.414,0.319,0.217,0.183,0.138],[0.407,0.316,0.21,0.176,0.131],[0.4,0.314,0.204,0.168,0.124],[0.398,0.31,0.204,0.161,0.121],[0.4,0.306,0.202,0.151,0.115],[0.4,0.304,0.201,0.148,0.112]]},"F613":{"p":[0.25,0.5,0.75,1],"x":[0.3,0.325,0.35,0.375,0.4,0.425,0.45,0.475,0.5,0.525,0.55,0.575,0.6,0.625,0.65,0.675,0.7,0.725,0.75,0.775,0.8,0.825,0.85,0.875,0.9,0.925,0.95,0.975,1,1.05,1.1,1.15,1.2,1.25,1.3,1.35,1.4,1.45,1.5,1.55,1.6,1.65,1.7,1.75,1.8,1.85,1.9,1.95,2],"k":[[4,4,4,4],[4,4,4,4],[4,4,4,4],[4,4,4,4],[4,4,4,4],[4,4,4,3.9142],[4,4,4,3.7193],[4,4,3.8432,3.5243],[4,4,3.6369,3.3286],[4,4,3.4306,3.1234],[4,4,3.2243,2.9182],[4,3.795,3.0259,2.7379],[4,3.5104,2.828,2.5586],[3.9943,3.2257,2.63,2.3793],[3.8512,2.941,2.432,2.2],[3.7081,2.7771,2.3163,2.0947],[3.565,2.6132,2.2007,1.9894],[3.4361,2.4493,2.085,1.8841],[3.3071,2.2879,1.9706,1.78],[3.1782,2.1865,1.8851,1.7042],[3.0618,2.085,1.7997,1.6285],[2.9461,1.9836,1.7143,1.5528],[2.8303,1.8821,1.6288,1.4771],[2.7418,1.8128,1.5697,1.4206],[2.6557,1.7463,1.5128,1.3658],[2.5696,1.6798,1.4559,1.311],[2.4834,1.6132,1.3991,1.3],[2.3973,1.5467,1.3422,1.3],[2.3112,1.4802,1.2853,1.3],[2.1769,1.3721,1.1904,1.3],[2.0749,1.2853,1.1116,1.3],[1.9741,1.1993,1.0341,1.3],[1.9017,1.1326,0.9871,1.3],[1.8294,1.0658,0.94,1.3],[1.757,0.999,0.893,1.3],[1.71,0.966,0.8615,1.3],[1.663,0.933,0.83,1.3],[1.6166,0.9,0.83,1.3],[1.5987,0.8745,0.83,1.3],[1.5808,0.849,0.83,1.3],[1.5629,0.8235,0.83,1.3],[1.545,0.798,0.83,1.3],[1.5498,0.7948,0.83,1.3],[1.5545,0.7917,0.83,1.3],[1.5689,0.7921,0.83,1.3],[1.5937,0.7965,0.83,1.3],[1.6185,0.8009,0.83,1.3],[1.6591,0.8154,0.83,1.3],[1.7,0.83,0.83,1.3]]},"F611":{"p":[0.25,0.5,0.75,1],"x":[0.3,0.325,0.35,0.375,0.4,0.425,0.45,0.475,0.5,0.525,0.55,0.575,0.6,0.625,0.65,0.675,0.7,0.725,0.75,0.775,0.8,0.825,0.85,0.875,0.9,0.925,0.95,0.975,1,1.05,1.1,1.15,1.2,1.25,1.3,1.35,1.4,1.45,1.5,1.55,1.6,1.65,1.7,1.75,1.8,1.85,1.9,1.95,2],"k":[[-0.979,-0.979,-0.979,-0.979],[-0.979,-0.979,-0.3511,-0.979],[-0.979,-0.979,0.5821,-0.979],[-0.979,-0.979,1.2,-0.979],[-0.979,-0.979,1.3684,-0.979],[-0.979,-0.979,1.4878,-0.979],[-0.979,-0.979,1.5539,-0.3914],[-0.979,-0.979,1.6201,0.4399],[-0.979,-0.979,1.6463,0.7566],[-0.979,-0.9534,1.6599,0.9217],[-0.9642,-0.3183,1.6735,0.996],[-0.595,0.174,1.6871,1.0703],[-0.2967,0.6673,1.6864,1.1152],[-0.0393,0.8339,1.6775,1.1436],[0.113,0.951,1.6687,1.1721],[0.2253,0.976,1.6599,1.2005],[0.3107,1.001,1.6418,1.2182],[0.3865,1.0227,1.6163,1.2275],[0.4241,1.0311,1.5909,1.2368],[0.4617,1.0395,1.5654,1.2461],[0.4993,1.0479,1.54,1.2554],[0.5369,1.0563,1.5146,1.2642],[0.5745,1.0646,1.4891,1.2672],[0.5958,1.0689,1.4464,1.2701],[0.6108,1.0716,1.3969,1.269],[0.6258,1.0742,1.3475,1.2607],[0.6408,1.0768,1.2981,1.2523],[0.6558,1.0795,1.2486,1.244],[0.6708,1.0821,1.2086,1.238],[0.6974,1.085,1.1774,1.238],[0.7199,1.085,1.1462,1.238],[0.7424,1.085,1.115,1.238],[0.7645,1.085,1.0831,1.238],[0.7774,1.085,1.0358,1.238],[0.7902,1.0824,0.9886,1.238],[0.8031,1.0748,0.964,1.238],[0.811,1.0672,0.964,1.238],[0.8159,1.0596,0.964,1.238],[0.8208,1.0519,0.964,1.238],[0.8257,1.044,0.964,1.238],[0.8306,1.035,0.964,1.238],[0.8339,1.0261,0.964,1.238],[0.8356,1.0171,0.964,1.238],[0.8373,1.0081,0.964,1.238],[0.8391,0.9994,0.964,1.238],[0.8408,0.993,0.964,1.238],[0.8425,0.9867,0.964,1.238],[0.8443,0.9803,0.964,1.238],[0.846,0.974,0.964,1.238]]}};
+function kTab(T,x,p){const X=T.x,P=T.p,cl=(v,a)=>Math.max(a[0],Math.min(a[a.length-1],v));x=cl(x,X);p=cl(p,P);
+ let i=0;while(i<X.length-2&&x>X[i+1])i++;let j=0;while(j<P.length-2&&p>P[j+1])j++;
+ const tx=X[i+1]>X[i]?(x-X[i])/(X[i+1]-X[i]):0,K=(ii,jj)=>T.k[ii][Math.min(jj,P.length-1)];
+ if(P.length===1)return K(i,0)+(K(i+1,0)-K(i,0))*tx;
+ const tp=P[j+1]>P[j]?(p-P[j])/(P[j+1]-P[j]):0;return (1-tx)*(1-tp)*K(i,j)+tx*(1-tp)*K(i+1,j)+(1-tx)*tp*K(i,j+1)+tx*tp*K(i+1,j+1)}
+function kCurva(t,rd,verticale){const a=num(t.a),b=num(t.b);if(!(a>0))return NaN;if(!(b>0))return kTab(WOODS.F69,rd,1);const lp=verticale?b:a,lo=verticale?a:b;return kTab(WOODS.F610,rd,lo/lp)}
+function kTee(v1v3,A1A3,ripresa){return kTab(ripresa?WOODS.F611:WOODS.F613,v1v3,A1A3)}
+
 /* ===== Perdite di carico (Darcy-Weisbach + Colebrook, diametro equivalente di Huebscher) ===== */
-const PDC_DEF={eps:'0.15',zc:'0.3',zs:'1.0',zd:'0.1',dpt:'25',marg:'10',T:'20',vmax:'7'};
-function pdcPar(R){const p=Object.assign({},PDC_DEF,R.pdc||{}),g=k=>num(p[k]);return {eps:g('eps')/1000,zc:g('zc'),zs:g('zs'),zd:g('zd'),dpt:g('dpt'),marg:g('marg')/100,T:g('T'),vmax:g('vmax')}}
+const PDC_DEF={eps:'0.15',rd:'0.5',dpt:'25',marg:'10',T:'20',vmax:'7'};
+function pdcPar(R){const p=Object.assign({},PDC_DEF,R.pdc||{}),g=k=>num(p[k]);return {eps:g('eps')/1000,rd:g('rd'),dpt:g('dpt'),marg:g('marg')/100,T:g('T'),vmax:g('vmax')}}
 function sezione(t){const a=num(t.a),b=num(t.b);if(!(a>0))return null;if(b>0){const A=a*b/1e6,De=1.30*Math.pow(a*b,0.625)/Math.pow(a+b,0.25)/1000;return {A,De,txt:a+'×'+b}}const D=a/1000;return {A:Math.PI*D*D/4,De:D,txt:'Ø'+a}}
 function colebrook(Re,eD){if(!(Re>0))return NaN;if(Re<2300)return 64/Re;let f=0.02;for(let i=0;i<30;i++){f=Math.pow(-2*Math.log10(eD/3.7+2.51/(Re*Math.sqrt(f))),-2)}return f}
 function lunghezza(t){if(ok(num(t.L)))return {L:num(t.L),fonte:'inserita'};if(!t.geo)return {L:NaN,fonte:''};
@@ -112,14 +123,17 @@ function pdc(R){const P=pdcPar(R),rho=101325/(287.05*(P.T+273.15)),mu=1.458e-6*M
  R.tratti.forEach(t=>{const q=(Q.get(t.nome)||0)/3600,sz=sezione(t),zero=t.geo&&!t.geo.mont&&t.geo.x1===t.geo.x2&&t.geo.y1===t.geo.y2,Lr=zero?{L:0,fonte:''}:lunghezza(t),leaf=!figli.has(t.nome),pT=t.padre?by.get(t.padre):null,w=[];
   let v=NaN,R1=NaN,dpd=NaN,z=0,dpc=0;
   if(zero){}else if(sz&&q>0){v=q/sz.A;const vE=q/(Math.PI*sz.De*sz.De/4),Re=vE*sz.De/nu,fr=colebrook(Re,P.eps/sz.De);R1=fr/sz.De*rho*vE*vE/2;dpd=ok(Lr.L)?R1*Lr.L:NaN;
-   if(t.geo&&t.geo.mont)z+=2*P.zc;
-   else if(pT){if(t.inn==='Diritto'){z+=P.zd;const an=angolo(pT,t);if(an>60)z+=P.zc*Math.round(an/90)}else z+=P.zs}
-   z+=num(t.zeta)||0;dpc=z*rho*v*v/2;if(v>P.vmax)w.push('velocità oltre '+f(P.vmax,1)+' m/s')}
+   const ripresa=R.tipo==='Ripresa',nf=pT?R.tratti.filter(c=>c.padre===pT.nome).length:0,szP=pT?sezione(pT):null,qP=pT?(Q.get(pT.nome)||0)/3600:0;let ncurve=0,ztee=0,tipoTee='';
+   if(t.geo&&t.geo.mont){ncurve=2;z+=2*kCurva(t,P.rd,true)}
+   else if(pT&&t.inn==='Diritto'){const an=angolo(pT,t);if(an>60){ncurve=Math.round(an/90);z+=ncurve*kCurva(t,P.rd,false)}}
+   if(pT){if(t.inn==='Diritto'){if(nf>1){const rid=szP&&Math.abs(szP.A-sz.A)>1e-4;ztee=rid?0.2:0.1;tipoTee=rid?'tee ridotto, passaggio':'tee, passaggio'}}
+    else if(szP&&qP>0){const v3=qP/szP.A;ztee=kTee(v/v3,sz.A/szP.A,ripresa);tipoTee='tee 90° '+(ripresa?'convergente':'divergente')}}
+   z+=ztee+(num(t.zeta)||0);dpc=z*rho*v*v/2;if(v>P.vmax)w.push('velocità oltre '+f(P.vmax,1)+' m/s');out.set(t.nome+'#c',{ncurve,ztee,tipoTee})}
   else{if(!sz)w.push('sezione mancante');if(!(q>0))w.push('portata nulla')}
   if(!zero&&!ok(Lr.L))w.push('lunghezza mancante');
   const dpComp=t.comp&&ok(num(t.comp.dp))?num(t.comp.dp):0,dpT=leaf&&num(t.q)>0?(ok(num(t.dpt))?num(t.dpt):P.dpt):0;
   const tot=(ok(dpd)?dpd:0)+dpc+dpComp+dpT;
-  out.set(t.nome,{t,q:q*3600,sz,L:Lr.L,Lf:Lr.fonte,v,R1,dpd,z,dpc,dpComp,dpT,tot,w,leaf})});
+  const ex=out.get(t.nome+'#c')||{};out.delete(t.nome+'#c');out.set(t.nome,{t,q:q*3600,sz,L:Lr.L,Lf:Lr.fonte,v,R1,dpd,z,dpc,dpComp,dpT,tot,w,leaf,ncurve:ex.ncurve||0,tipoTee:ex.tipoTee||''})});
  // cumulata dall'UTA a valle
  const cum=new Map(),go=(t,seen=new Set())=>{if(cum.has(t.nome))return cum.get(t.nome);if(seen.has(t.nome))return 0;seen.add(t.nome);const p=t.padre?by.get(t.padre):null,c=(p?go(p,seen):0)+out.get(t.nome).tot;cum.set(t.nome,c);return c};
  R.tratti.forEach(t=>go(t));
