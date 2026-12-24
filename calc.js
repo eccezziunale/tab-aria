@@ -107,6 +107,14 @@ function kTab(T,x,p){const X=T.x,P=T.p,cl=(v,a)=>Math.max(a[0],Math.min(a[a.leng
  if(P.length===1)return K(i,0)+(K(i+1,0)-K(i,0))*tx;
  const tp=P[j+1]>P[j]?(p-P[j])/(P[j+1]-P[j]):0;return (1-tx)*(1-tp)*K(i,j)+tx*(1-tp)*K(i+1,j)+(1-tx)*tp*K(i,j+1)+tx*tp*K(i+1,j+1)}
 function kCurva(t,rd,verticale){const a=num(t.a),b=num(t.b);if(!(a>0))return NaN;if(!(b>0))return kTab(WOODS.F69,rd,1);const lp=verticale?b:a,lo=verticale?a:b;return kTab(WOODS.F610,rd,lo/lp)}
+const SERR={'Lindab RSK10 / OV SLT.50Z':0.58,'Lindab RSK20 / OV SA':0.23,'OV IRIDE ø80':0.49,'OV IRIDE ø100':0.23,'OV IRIDE ø125':0.40,'OV IRIDE ø150':0.14,'OV IRIDE ø160':0.34,'OV IRIDE ø200':0.14,'OV IRIDE ø250':0.08,'OV IRIDE ø315':0.09}; // ζ tutta aperta, schede Officine Volta / Lindab (calcolatore Greenhaus)
+const IRIDE=[80,100,125,150,160,200,250,315],ALFA_OK=[9,19]; // α consigliato alette contrapposte: Δp aperta 5-10% del ramo
+function serrDim(t){const c=t.comp||{},sa=num(c.sa);if(!(sa>0))return {a:t.a,b:t.b,ridotta:false};const circ=!(num(t.b)>0);return {a:sa,b:circ?'':(num(c.sb)>0?c.sb:t.b),ridotta:true}}
+function serrModello(t){const m=t.comp&&t.comp.mod;if(m&&SERR[m]!=null)return m;const d=serrDim(t),a=num(d.a),b=num(d.b);if(a>0&&!(b>0)){const k='OV IRIDE ø'+a;return SERR[k]!=null?k:''}return 'Lindab RSK10 / OV SLT.50Z'}
+function serrSugg(t,o,s,rho){if(!ok(s.sys)||!(s.sys>0)||!o.sz)return null;const q=o.q/3600,a=num(t.a),b=num(t.b),z=SERR[s.mod];
+ if(!(b>0)){let best=null;IRIDE.filter(d=>d<=a).forEach(d=>{const zz=SERR['OV IRIDE ø'+d],A=Math.PI*Math.pow(d/1000,2)/4,dp=zz*rho*Math.pow(q/A,2)/2,al=s.sys/dp;if(al<=ALFA_OK[1]&&(!best||d>best.d))best={d,dp,al}});return best?{txt:'Ø'+best.d,dp:best.dp,alfa:best.al,dati:{sa:String(best.d)}}:null}
+ if(!(z>0))return null;let best=null;for(let x=Math.floor(a/50)*50;x>=100;x-=50){const A=x*b/1e6,dp=z*rho*Math.pow(q/A,2)/2,al=s.sys/dp;if(al<=ALFA_OK[1]){best={x,dp,al};break}}
+ return best?{txt:best.x+'×'+b,dp:best.dp,alfa:best.al,dati:{sa:String(best.x),sb:String(b)}}:null}
 function kTee(v1v3,A1A3,ripresa){return kTab(ripresa?WOODS.F611:WOODS.F613,v1v3,A1A3)}
 
 /* ===== Perdite di carico (Darcy-Weisbach + Colebrook, diametro equivalente di Huebscher) ===== */
@@ -131,13 +139,17 @@ function pdc(R){const P=pdcPar(R),rho=101325/(287.05*(P.T+273.15)),mu=1.458e-6*M
    z+=ztee+(num(t.zeta)||0);dpc=z*rho*v*v/2;if(v>P.vmax)w.push('velocità oltre '+f(P.vmax,1)+' m/s');out.set(t.nome+'#c',{ncurve,ztee,tipoTee})}
   else{if(!sz)w.push('sezione mancante');if(!(q>0))w.push('portata nulla')}
   if(!zero&&!ok(Lr.L))w.push('lunghezza mancante');
-  const dpComp=t.comp&&ok(num(t.comp.dp))?num(t.comp.dp):0,dpT=leaf&&num(t.q)>0?(ok(num(t.dpt))?num(t.dpt):P.dpt):0;
+  let dpSerr=0,serr=null;if(t.comp&&t.comp.tipo==='ser'&&ok(v)){const m=serrModello(t),d=serrDim(t),szs=sezione(d)||sz,vs=q/szs.A;serr={mod:m,txt:szs.txt,ridotta:d.ridotta,vs,dp:NaN};if(m){dpSerr=SERR[m]*rho*vs*vs/2;serr.dp=dpSerr}else w.push('serranda: modello senza ζ (Ø fuori dalle IRIDE)')}
+  const dpComp=(t.comp&&t.comp.tipo!=='ser'&&ok(num(t.comp.dp))?num(t.comp.dp):0)+dpSerr,dpT=leaf&&num(t.q)>0?(ok(num(t.dpt))?num(t.dpt):P.dpt):0;
   const tot=(ok(dpd)?dpd:0)+dpc+dpComp+dpT;
-  const ex=out.get(t.nome+'#c')||{};out.delete(t.nome+'#c');out.set(t.nome,{t,q:q*3600,sz,L:Lr.L,Lf:Lr.fonte,v,R1,dpd,z,dpc,dpComp,dpT,tot,w,leaf,ncurve:ex.ncurve||0,tipoTee:ex.tipoTee||''})});
+  const ex=out.get(t.nome+'#c')||{};out.delete(t.nome+'#c');out.set(t.nome,{t,q:q*3600,sz,L:Lr.L,Lf:Lr.fonte,v,R1,dpd,z,dpc,dpComp,dpT,tot,w,leaf,ncurve:ex.ncurve||0,tipoTee:ex.tipoTee||'',serr})});
  // cumulata dall'UTA a valle
  const cum=new Map(),go=(t,seen=new Set())=>{if(cum.has(t.nome))return cum.get(t.nome);if(seen.has(t.nome))return 0;seen.add(t.nome);const p=t.padre?by.get(t.padre):null,c=(p?go(p,seen):0)+out.get(t.nome).tot;cum.set(t.nome,c);return c};
  R.tratti.forEach(t=>go(t));
  let crit=null;R.tratti.forEach(t=>{const o=out.get(t.nome);o.cum=cum.get(t.nome);if(o.leaf&&num(t.q)>0&&(!crit||o.cum>crit.cum))crit={t,cum:o.cum}});
+ const maxL=new Map();R.tratti.forEach(t=>{const o=out.get(t.nome);if(!o.leaf||!(num(t.q)>0))return;let u=t;while(u){if(!(maxL.get(u.nome)>=o.cum))maxL.set(u.nome,o.cum);u=u.padre?by.get(u.padre):null}});
+ const path0=new Set();if(crit){let t=crit.t;while(t){path0.add(t.nome);t=t.padre?by.get(t.padre):null}}
+ R.tratti.forEach(t=>{const o=out.get(t.nome),s=o.serr;if(!s)return;const pc=t.padre&&cum.has(t.padre)?cum.get(t.padre):0;s.sys=(maxL.get(t.nome)||NaN)-pc-(ok(s.dp)?s.dp:0);s.alfa=ok(s.dp)&&s.dp>0?s.sys/s.dp:NaN;s.crit=path0.has(t.nome);s.sugg=serrSugg(t,o,s,rho)});
  const path=new Set();if(crit){let t=crit.t;while(t){path.add(t.nome);t=t.padre?by.get(t.padre):null}}
  const incompleti=[...out.values()].filter(o=>o.w.some(x=>x==='sezione mancante'||x==='lunghezza mancante')&&!(o.t.geo&&!o.t.geo.mont&&o.t.geo.x1===o.t.geo.x2&&o.t.geo.y1===o.t.geo.y2)).length;
  return {P,rho,out,crit,path,incompleti,prev:crit?crit.cum*(1+P.marg):NaN}}
