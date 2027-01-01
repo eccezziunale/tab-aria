@@ -1,6 +1,6 @@
 /* TAB aria Greenhaus — interfaccia. Tutto resta sul telefono (IndexedDB) finché non si esporta. */
 'use strict';
-const VERSIONE='1.8.0';
+const VERSIONE='1.9.0';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(x,d=0)=>ok(x)?x.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
@@ -12,7 +12,7 @@ const dataOra=t=>t?new Date(t).toLocaleString('it-IT',{day:'2-digit',month:'2-di
 /* ============ stato ============ */
 const blank=()=>({id:uid(),v:2,upd:Date.now(),exp:0,commessa:{nome:'Nuova commessa',cliente:'',impianto:'',indirizzo:'',data:today(),tecnico:'',squadra:'',note:'',strumenti:[]},check:{},reti:[],vent:[],trav:[],archivio:[],rapide:{},tav:[],pin:[],foto:[],coll:[]});
 function fix(s){const b=blank();s=Object.assign(b,s);s.commessa=Object.assign(blank().commessa,s.commessa);
- ['reti','vent','trav','archivio','tav','pin','foto','coll'].forEach(k=>{if(!Array.isArray(s[k]))s[k]=[]});
+ ['reti','vent','trav','archivio','tav','pin','foto','coll','dest'].forEach(k=>{if(!Array.isArray(s[k]))s[k]=[]});if(!s.imp||typeof s.imp!=='object')s.imp={};
  s.reti.forEach(r=>{r.tratti=r.tratti||[];r.tratti.forEach(t=>{if(t.sez&&t.a==null&&t.b==null){const z=String(t.sez).replace(/\s/g,''),m=z.match(/^(\d+(?:[.,]\d+)?)[x×*](\d+(?:[.,]\d+)?)$/i),c=z.match(/^[Øø∅]?(\d+(?:[.,]\d+)?)$/);if(m){t.a=m[1];t.b=m[2]}else if(c){t.a=c[1];t.b=''}}delete t.sez});r.ngiri=r.ngiri||3;r.ref=r.ref||{};r.id=r.id||uid()});s.vent.forEach(v=>{v.id=v.id||uid();v.V=v.V||[];v.I=v.I||[]});s.trav.forEach(t=>{t.id=t.id||uid()});return s}
 let S=blank(), tab='commessa', curRete=0, index=[], curTav=null, tavMode='vedi', zoom=1, guidaApri=null;
 const urls=new Map();
@@ -299,7 +299,7 @@ function rTav(){if(curTav&&!S.tav.some(t=>t.id===curTav))curTav=null;if(!curTav&
  if(T){const i=S.tav.indexOf(T),pins=S.pin.filter(p=>p.tav===T.id),dis=tavMode==='draw',R=S.reti.find(r=>r.id===drawRete),att=inAttesa(T),ma=tavMode.startsWith('montArr:')?tavMode.slice(8).split('|'):null;
   const msg=tavMsg();
   h+=`<div class="card"><div class="grid">${fld('Nome tavola',inp(`tav.${i}.nome`))}${fld('Quota del piano rispetto al riferimento (m)',inp(`tav.${i}.quota`,{n:1,ph:'es. 0,00 / +3,50'}))}</div>
-<div class="row"><b>Rete</b>${S.reti.length?`<select id="selDrawRete" style="max-width:240px" aria-label="Rete da disegnare">${S.reti.map(r=>`<option value="${esc(r.id)}"${r.id===drawRete?' selected':''}>${esc(r.nome)}</option>`).join('')}</select>`:''}<button class="sm ghost" data-act="addReteDis">Nuova rete</button>${R?`<button class="sm" data-act="progApri" data-r="${esc(R.id)}">Dimensiona rete</button>`:''}</div>
+<div class="row"><b>Rete</b>${S.reti.length?`<select id="selDrawRete" style="max-width:240px" aria-label="Rete da disegnare">${S.reti.map(r=>`<option value="${esc(r.id)}"${r.id===drawRete?' selected':''}>${esc(r.nome)}</option>`).join('')}</select>`:''}<button class="sm ghost" data-act="addReteDis">Nuova rete</button>${R?`<button class="sm" data-act="impApri" data-r="${esc(R.id)}">Dimensiona impianto</button><button class="sm" data-act="progApri" data-r="${esc(R.id)}">Dimensiona rete</button>`:''}</div>
 ${att.length?`<div class="row">${att.map(([R2,t])=>`<span class="wa">${esc(t.nome)} (${esc(R2.nome)}) da ${esc(tavNome(t.geo.tav))} attende l'arrivo</span><button class="sm" data-act="montQui" data-r="${esc(R2.id)}" data-n="${esc(t.nome)}">Arriva su questa tavola</button>`).join('')}</div>`:''}
 <div class="row"><button class="sm${dis?'':' ghost'}" data-act="modo" data-m="draw"${R?'':' disabled'}>${dis?'Disegno attivo':'Disegna canali'}</button><button class="sm${tavMode==='sel'?'':' ghost'}" data-act="modo" data-m="sel">Inserisci elementi</button><button class="sm${tavMode==='add'?'':' ghost'}" data-act="modo" data-m="add">Punto foto</button>${tavMode!=='vedi'?'<button class="sm ghost" data-act="modo" data-m="vedi">Fine</button>':''}</div>
 ${dis?`<div class="row"><button class="sm ghost" data-act="fineLinea">Fine linea</button><button class="sm ghost" data-act="annulla">Annulla ultimo</button><button class="sm ghost" data-act="ortho">${ortho?'Solo orizz./vert.: sì':'Solo orizz./vert.: no'}</button></div>`:''}
@@ -567,7 +567,7 @@ function pdfJpeg(pagine){// pagine: [{jpg:Uint8Array,w,h}] in px; A3 orizzontale
 async function svgSu(x,svg,w,h){const u=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})),im=new Image();im.src=u;await im.decode();x.drawImage(im,0,0,w,h);URL.revokeObjectURL(u)}
 function cartiglio(x,PW,PH,titolo,k,n){const C=S.commessa,bw=760,bh=200,x0=PW-bw-40,y0=PH-bh-40;x.fillStyle='#fff';x.fillRect(x0,y0,bw,bh);x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(x0,y0,bw,bh);x.fillStyle='#111';x.textAlign='left';x.textBaseline='alphabetic';
  x.font='bold 34px sans-serif';x.fillText(String(C.nome||'').slice(0,40),x0+20,y0+48);x.font='24px sans-serif';[C.cliente&&'Committente: '+C.cliente,[C.impianto,C.indirizzo].filter(Boolean).join(' – ')].filter(Boolean).forEach((s,i)=>x.fillText(String(s).slice(0,58),x0+20,y0+86+i*32));
- x.font='bold 28px sans-serif';x.fillText(titolo.slice(0,44),x0+20,y0+bh-24);x.font='22px sans-serif';x.textAlign='right';x.fillText(`Data ${C.data||today()}   Tav. ${k}/${n}`,x0+bw-20,y0+bh-24)}
+ x.font='bold 28px sans-serif';x.fillText(titolo.length>36?titolo.slice(0,35)+'…':titolo,x0+20,y0+bh-24);x.font='22px sans-serif';x.textAlign='right';x.fillText(`Data ${C.data||today()}   Tav. ${k}/${n}`,x0+bw-20,y0+bh-24)}
 function legendaSvg(usati,PW,PH){const rows=[];if(usati.m)rows.push(['line','#1d4ed8','Canale di mandata']);if(usati.r)rows.push(['line','#c2410c','Canale di ripresa']);
  Object.keys(usati.tt).forEach(tt=>rows.push(['sym',tt,TTIPI[tt]||'Terminale']));if(usati.mont)rows.push(['mont','','Montante (sale/scende ad altro piano)']);Object.keys(usati.comp).forEach(c=>rows.push(['comp',c,(CTIPI[c]||CTIPI.alt)[0]]));
  const lh=46,bw=760,bh=80+rows.length*lh+70,x0=PW-bw-40,y0=PH-200-40-bh-20;let g=`<rect x="${x0}" y="${y0}" width="${bw}" height="${bh}" fill="#fff" stroke="#111" stroke-width="3"/><text x="${x0+20}" y="${y0+48}" font-size="32" font-weight="700" font-family="sans-serif">Legenda</text>`;
