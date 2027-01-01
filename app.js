@@ -1,6 +1,6 @@
 /* TAB aria Greenhaus — interfaccia. Tutto resta sul telefono (IndexedDB) finché non si esporta. */
 'use strict';
-const VERSIONE='1.9.0';
+const VERSIONE='1.10.0';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(x,d=0)=>ok(x)?x.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
@@ -380,7 +380,8 @@ function menuAt(cx,cy){const P=puntoDa(cx,cy),R=S.reti.find(q=>q.id===drawRete);
   az.push(['Stacco: disegna un ramo da qui',()=>{spezza(R,t,tr.pr);drawFrom={tav:curTav,x:tr.pr.x,y:tr.pr.y,padre:t.nome};tavMode='draw';fatto()}]);
   az.push(['Dati del tratto '+t.nome,()=>dlgTratto(R,t.nome)])}
  else{tit='Punto libero';const T=S.tav.find(t=>t.id===curTav);let pb=null;(T&&T.poli||[]).forEach(pl=>{const n=pl.pts.length;for(let k=0;k<(pl.chiuso?n:n-1);k++){const a=pl.pts[k],c=pl.pts[(k+1)%n],pr=proj({x1:a[0],y1:a[1],x2:c[0],y2:c[1]},P),dd=P.d(pr,P);if(dd<14&&(!pb||dd<pb.d))pb={d:dd,pl}}});
-  if(pb){const pl=pb.pl,ti=S.tav.indexOf(T),pi=T.poli.indexOf(pl);tit='Contorno'+(pl.nome?' '+pl.nome:'');az.push(['Nome del locale',()=>dialogo(`<h2>Contorno</h2>${fld('Nome del locale',inp(`tav.${ti}.poli.${pi}.nome`))}<div class="row"><button data-act="chiudi">Fatto</button></div>`)]);az.push(['Elimina contorno',()=>conferma('Eliminare il contorno?','Il contorno viene tolto dalla base della tavola.',()=>{T.poli.splice(T.poli.indexOf(pl),1);save();render()})])}
+  if(!pb){let best=null;(T&&T.poli||[]).forEach(pl=>{if(pl.chiuso&&dentro([P.x,P.y],pl.pts)){const ar=area(pl.pts);if(!best||ar<best.a)best={a:ar,pl}}});if(best)pb={d:0,pl:best.pl}}
+  if(pb){const pl=pb.pl,ti=S.tav.indexOf(T),pi=T.poli.indexOf(pl);tit='Locale'+(pl.nome?' '+pl.nome:'');az.push(['Proprietà del locale (tipo, persone, temperature, portate)',()=>dlgLocale(ti,pi)]);az.push(['Nome del locale',()=>dialogo(`<h2>Contorno</h2>${fld('Nome del locale',inp(`tav.${ti}.poli.${pi}.nome`))}<div class="row"><button data-act="chiudi">Fatto</button></div>`)]);az.push(['Elimina contorno',()=>conferma('Eliminare il contorno?','Il contorno viene tolto dalla base della tavola.',()=>{T.poli.splice(T.poli.indexOf(pl),1);save();render()})])}
   if(R)az.push(['Inizia a disegnare da qui (partenza dall\'UTA)',()=>{drawFrom={tav:curTav,x:P.x,y:P.y,padre:null};tavMode='draw';render()}])}
  az.push(['Punto foto qui',puntoFoto]);
  menuAz={};az.forEach(([l,fn],k)=>menuAz['m'+k]=fn);
