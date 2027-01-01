@@ -153,3 +153,37 @@ function pdc(R){const P=pdcPar(R),rho=101325/(287.05*(P.T+273.15)),mu=1.458e-6*M
  const path=new Set();if(crit){let t=crit.t;while(t){path.add(t.nome);t=t.padre?by.get(t.padre):null}}
  const incompleti=[...out.values()].filter(o=>o.w.some(x=>x==='sezione mancante'||x==='lunghezza mancante')&&!(o.t.geo&&!o.t.geo.mont&&o.t.geo.x1===o.t.geo.x2&&o.t.geo.y1===o.t.geo.y2)).length;
  return {P,rho,out,crit,path,incompleti,prev:crit?crit.cum*(1+P.marg):NaN}}
+// ---- Progetto della rete: portate per locale, canali a perdita costante, terminali dall'archivio del calcolatore Greenhaus ----
+const CAT_PROG={ // codice, tipo app, portate e Δp dai dati nominali (archivio della skill greenhaus-perdite-canali)
+ diff:[['TSN-F-125-600-SW',[109,139,167],[3,5,8]],['TSN-F-160-600-SW',[200,275,363],[7,14.4,26.7]],['TSN-F-200-600-SW',[240,370,510],[7,16.5,30.6]],['TSN-F-250-600-SW',[334,420,500],[6,10,14]],['TSN-F-315-600-SW',[447,626,753],[5,10,14]],['TSN-F-400-600-SW',[632,794,945],[5,8,11]]],
+ val:[['EFF-080-SW',[21,30,37],[11,22,35]],['EFF-100-SW',[47,69,86],[11,23,35]],['EFF-125-SW',[73,106,128],[15,30,44]],['EFF-160-SW',[106,156,186],[12,27,38]],['EFF-200-SW',[134,191,226],[14,28,39]]],
+ gri:[['NOVA-A-1-1-300x100-H-AN',[330,431,534],[7,12,18]]],
+ boc:[['NOVA-A-2-2-300x100-H-AN',[304,401,502],[7,12,19]]]};
+const PROG_DEF={q0:'',R:'0.8',vmax:'6',hmax:'300',amin:'100',T:'20'};
+function dpCat(qs,dps,q){let k=null;for(let i=0;i<qs.length;i++){if(q<=qs[i]||i===qs.length-1){k=dps[i]/(qs[i]*qs[i]);break}}return k*q*q}
+function sceltaTerm(tt,q){if(!(q>0))return {w:'portata nulla'};
+ if(tt==='lin'){const k=2.75e-5;let n=1;while(k*Math.pow(q/n,2)>20&&n<20)n++;return {mod:'BF.DRY.70 L1000 + plenum',n,dp:k*Math.pow(q/n,2),w:'lineare: '+n+' modul'+(n>1?'i':'o')+' da 1 m (Δp = 2,75e-5·q² per modulo, da verificare sul fascicolo Officine Volta)'}}
+ const L=CAT_PROG[tt];if(!L)return {w:'tipo senza dati in archivio: scegli il modello a mano'};
+ for(const [c,qs,dps] of L)if(q<=qs[2])return {mod:c,dp:dpCat(qs,dps,q),w:q<qs[0]?'sotto il campo dei dati nominali':''};
+ const u=L[L.length-1];return {mod:'',dp:NaN,w:'portata oltre il modello più grande in archivio ('+u[0]+', '+u[1][2]+' m³/h): più terminali o modello dal catalogo'}}
+function progetta(R){const P=Object.assign({},PROG_DEF,R.prog||{}),g=k=>num(P[k]),Rt=g('R'),vmax=g('vmax'),hmax=g('hmax'),amin=g('amin')||100,T=ok(g('T'))?g('T'):20,eps=0.15/1000;
+ const rho=101325/(287.05*(T+273.15)),nu=1.458e-6*Math.pow(T+273.15,1.5)/(T+273.15+110.4)/rho,av=[];
+ const ch=new Map();R.tratti.forEach(t=>{if(t.padre){if(!ch.has(t.padre))ch.set(t.padre,[]);ch.get(t.padre).push(t)}});
+ const term=R.tratti.filter(t=>!(ch.get(t.nome)||[]).length&&!isMont(t));
+ const locK=n=>String(n).replace(/\./g,'_'),locq=P.loc||{},gruppi=new Map();term.forEach(t=>{const l=t.loc||'';if(!gruppi.has(l))gruppi.set(l,[]);gruppi.get(l).push(t)});
+ const q0=g('q0');let assegnata=0,nLib=0;const righeLoc=[];
+ gruppi.forEach((ts,l)=>{const ql=l?num(locq[locK(l)]):NaN;if(ok(ql)&&ql>0)assegnata+=ql;else nLib+=ts.length});
+ const qLib=nLib?((ok(q0)?q0:0)-assegnata)/nLib:0;if(nLib&&!(qLib>0))av.push('Terminali senza portata: dai la portata di partenza (maggiore della somma dei locali) o la portata dei locali.');
+ if(!nLib&&ok(q0)&&Math.abs(assegnata-q0)>0.5)av.push('La somma dei locali ('+Math.round(assegnata)+' m³/h) non torna con la portata di partenza ('+Math.round(q0)+' m³/h).');
+ const qT=new Map();gruppi.forEach((ts,l)=>{const ql=l?num(locq[locK(l)]):NaN,qt=ok(ql)&&ql>0?ql/ts.length:qLib;ts.forEach(t=>qT.set(t.nome,qt>0?qt:0));righeLoc.push({loc:l,k:locK(l),n:ts.length,q:ok(ql)&&ql>0?ql:NaN,qt})});
+ const Q=new Map(),go=(t,seen)=>{if(Q.has(t.nome))return Q.get(t.nome);if(seen.has(t.nome))return 0;seen.add(t.nome);const v=(qT.get(t.nome)||0)+(ch.get(t.nome)||[]).reduce((s,c)=>s+go(c,seen),0);Q.set(t.nome,v);return v};R.tratti.forEach(t=>go(t,new Set()));
+ const Rpm=(a,b,q)=>{const A=a*b/1e6,De=1.30*Math.pow(a*b,0.625)/Math.pow(a+b,0.25)/1000,v=q/3600/A,Re=v*De/nu;return {v,R1:colebrook(Re,eps/De)/De*rho*v*v/2}};
+ const sz=new Map(),by=new Map(R.tratti.map(t=>[t.nome,t]));
+ const dim=(t,hP)=>{const q=Q.get(t.nome)||0;if(!(q>0))return null;const cand=[];
+  for(let h=Math.min(100,hmax);h<=hmax;h+=50)for(let a=Math.max(amin,100);a<=3000;a+=50){if(a<h||a>4*h)continue;const r=Rpm(a,h,q);if(r.R1<=Rt&&r.v<=vmax){cand.push({a,b:h,A:a*h,...r});break}}
+  if(!cand.length)return {q,w:'nessuna sezione con altezza ≤ '+hmax+' mm entro '+Rt+' Pa/m e '+vmax+' m/s (anche con rapporto 4:1)'};
+  const Amin=Math.min(...cand.map(c=>c.A)),buoni=cand.filter(c=>c.A<=1.15*Amin);const c=buoni.find(c=>c.b===hP)||buoni.sort((x,y)=>y.b-x.b)[0];return {q,...c}};
+ const visita=(t,hP)=>{let r=null;if(!lung0(t)){r=dim(t,hP);sz.set(t.nome,r)}const h=r&&r.b?r.b:hP;(ch.get(t.nome)||[]).forEach(c=>visita(c,h))};
+ R.tratti.filter(t=>!t.padre||!by.has(t.padre)).forEach(t=>visita(t,null));
+ const scelte=new Map();term.forEach(t=>scelte.set(t.nome,{tt:t.tt||(R.tipo==='Ripresa'?'gri':'diff'),q:qT.get(t.nome)||0,...sceltaTerm(t.tt||(R.tipo==='Ripresa'?'gri':'diff'),qT.get(t.nome)||0)}));
+ return {P,Q,sz,scelte,righeLoc,av,qLib,assegnata,qtot:[...qT.values()].reduce((s,x)=>s+x,0)}}
