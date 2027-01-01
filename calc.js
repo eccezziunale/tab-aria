@@ -191,10 +191,10 @@ function progetta(R){const P=Object.assign({},PROG_DEF,R.prog||{}),g=k=>num(P[k]
  const term=R.tratti.filter(t=>!(ch.get(t.nome)||[]).length&&!isMont(t));
  const locK=n=>String(n).replace(/\./g,'_'),locq=P.loc||{},gruppi=new Map();term.forEach(t=>{const l=t.loc||'';if(!gruppi.has(l))gruppi.set(l,[]);gruppi.get(l).push(t)});
  const q0=g('q0');let assegnata=0,nLib=0;const righeLoc=[];
- gruppi.forEach((ts,l)=>{const ql=l?num(locq[locK(l)]):NaN;if(ok(ql)&&ql>0)assegnata+=ql;else nLib+=ts.length});
+ const qLoc=l=>{const v=num(locq[locK(l)]);if(ok(v)&&v>0)return v;return typeof locFlow==='function'?locFlow(l,R.tipo==='Ripresa'):NaN};gruppi.forEach((ts,l)=>{const ql=l?qLoc(l):NaN;if(ok(ql)&&ql>0)assegnata+=ql;else nLib+=ts.length});
  const qLib=nLib?((ok(q0)?q0:0)-assegnata)/nLib:0;if(nLib&&!(qLib>0))av.push('Terminali senza portata: dai la portata di partenza (maggiore della somma dei locali) o la portata dei locali.');
  if(!nLib&&ok(q0)&&Math.abs(assegnata-q0)>0.5)av.push('La somma dei locali ('+Math.round(assegnata)+' m³/h) non torna con la portata di partenza ('+Math.round(q0)+' m³/h).');
- const qT=new Map();gruppi.forEach((ts,l)=>{const ql=l?num(locq[locK(l)]):NaN,qt=ok(ql)&&ql>0?ql/ts.length:qLib;ts.forEach(t=>qT.set(t.nome,qt>0?qt:0));righeLoc.push({loc:l,k:locK(l),n:ts.length,q:ok(ql)&&ql>0?ql:NaN,qt})});
+ const qT=new Map();gruppi.forEach((ts,l)=>{const ql=l?qLoc(l):NaN,qt=ok(ql)&&ql>0?ql/ts.length:qLib;ts.forEach(t=>qT.set(t.nome,qt>0?qt:0));righeLoc.push({loc:l,k:locK(l),n:ts.length,q:ok(ql)&&ql>0?ql:NaN,qt})});
  const Q=new Map(),go=(t,seen)=>{if(Q.has(t.nome))return Q.get(t.nome);if(seen.has(t.nome))return 0;seen.add(t.nome);const v=(qT.get(t.nome)||0)+(ch.get(t.nome)||[]).reduce((s,c)=>s+go(c,seen),0);Q.set(t.nome,v);return v};R.tratti.forEach(t=>go(t,new Set()));
  const Rpm=(a,b,q)=>{const A=a*b/1e6,De=1.30*Math.pow(a*b,0.625)/Math.pow(a+b,0.25)/1000,v=q/3600/A,Re=v*De/nu;return {v,R1:colebrook(Re,eps/De)/De*rho*v*v/2}};
  const sz=new Map(),by=new Map(R.tratti.map(t=>[t.nome,t]));
